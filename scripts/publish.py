@@ -440,6 +440,19 @@ def verify_dist_integrity(version: str):
         raise RuntimeError(f"CRITICAL: rnnoise.dll is undersized ({rnnoise_size} bytes). Expected ~3.9 MB.")
     print(f"[AUDIT] [OK] rnnoise.dll confirmed: {rnnoise_size:,} bytes at {rnnoise_path.relative_to(REPO_ROOT)}")
 
+    # Check dspcore.dll (M1.6 native DSP core; built by opt/tools/build_dspcore.ps1, about 225 KB)
+    dspcore_candidates = [
+        DIST_GETSU_DIR / "_internal" / "src" / "native" / "dspcore.dll",
+        DIST_GETSU_DIR / "src" / "native" / "dspcore.dll",
+    ]
+    dspcore_path = next((p for p in dspcore_candidates if p.is_file()), None)
+    if not dspcore_path:
+        raise RuntimeError("CRITICAL: dspcore.dll was NOT found in dist/getsu! Check getsu.spec datas.")
+    dspcore_size = dspcore_path.stat().st_size
+    if dspcore_size < 150_000:
+        raise RuntimeError(f"CRITICAL: dspcore.dll is undersized ({dspcore_size} bytes). Expected ~225 KB.")
+    print(f"[AUDIT] [OK] dspcore.dll confirmed: {dspcore_size:,} bytes at {dspcore_path.relative_to(REPO_ROOT)}")
+
     # Check PE Version on getsu.exe
     verify_pe_metadata(getsu_exe, expected_version=version, expected_filename="getsu.exe")
 

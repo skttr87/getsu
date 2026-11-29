@@ -4,6 +4,8 @@ import math
 from typing import Tuple, Optional
 import numpy as np
 
+from src import dsp_native
+
 
 def calculate_levels(frame: np.ndarray):
     """Calculate Peak and RMS levels in dBFS using BLAS dot product."""
@@ -111,14 +113,45 @@ class TransientSuppressor:
         self.sample_rate = sample_rate
         self.skip_when_no_speech = skip_when_no_speech
         self.min_gain = float(10.0 ** (-max_attenuation_db / 20.0))
+        self._nat = None
+        self._prev_py = 0.0
         self._prev_sample = 0.0
         self._buf_n = 0
         self._buf_dtype = None
         self._diff: Optional[np.ndarray] = None
+        # Native state (dspcore.dll): the previous sample lives in the DLL once the handle exists.
+        if dsp_native.enabled():
+            self._nat = dsp_native.ts_new(threshold_crest, max_attenuation_db, skip_when_no_speech, _TS_BELL)
+            dsp_native.ts_set_prev(self._nat, self._prev_py)
+
+    def __del__(self):
+        try:
+            if getattr(self, "_nat", None) is not None:
+                dsp_native.ts_free(self._nat)
+                self._nat = None
+        except Exception:
+            pass
+
+    @property
+    def _prev_sample(self) -> float:
+        nat = getattr(self, "_nat", None)
+        if nat is not None:
+            return dsp_native.ts_get_prev(nat)
+        return getattr(self, "_prev_py", 0.0)
+
+    @_prev_sample.setter
+    def _prev_sample(self, value: float):
+        nat = getattr(self, "_nat", None)
+        if nat is not None:
+            dsp_native.ts_set_prev(nat, value)
+        else:
+            self._prev_py = float(value)
 
     def reset(self):
         """Reset internal filter memory."""
         self._prev_sample = 0.0
+        if getattr(self, "_nat", None) is not None:
+            dsp_native.ts_reset(self._nat)
 
     def _ensure_buffers(self, n: int, dtype):
         if self._buf_n != n or self._buf_dtype != dtype:
@@ -137,6 +170,10 @@ class TransientSuppressor:
         """
         n = len(frame)
         if n == 0:
+            return frame
+
+        if self._nat is not None and frame.dtype == np.float32 and frame.ndim == 1 and frame.flags.c_contiguous:
+            dsp_native.ts_process(self._nat, frame, n, speech_prob)
             return frame
 
         if self.skip_when_no_speech and speech_prob < TS_SKIP_SPEECH_PROB:

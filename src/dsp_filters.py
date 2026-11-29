@@ -3,6 +3,8 @@
 import math
 import numpy as np
 
+from src import dsp_native
+
 
 BLOCK_FRAME_LEN = 480       # frame length the block HPF is precomputed for (10 ms at 48 kHz)
 _ANTI_DENORMAL = 1e-15
@@ -37,10 +39,28 @@ class HighPassFilter:
     def __init__(self, cutoff_hz: float = 80.0, sample_rate: float = 48000.0):
         self.cutoff_hz = cutoff_hz
         self.sample_rate = sample_rate
+        self._nat = None
         self.reset()
         self._calculate_coefficients()
+        # Native state (dspcore.dll) when the DLL is loaded; the Python state above is then unused.
+        if dsp_native.enabled():
+            self._nat = dsp_native.hpf_new(self.b0, self.b1, self.b2, self.a1, self.a2)
         self._block_n = 0
         self._prepare_block(BLOCK_FRAME_LEN)
+
+    def __del__(self):
+        try:
+            if getattr(self, "_nat", None) is not None:
+                dsp_native.hpf_free(self._nat)
+                self._nat = None
+        except Exception:
+            pass
+
+    def buffer_for(self, n: int) -> np.ndarray:
+        """The float32 output buffer for frame length n (allocated once; process() writes here)."""
+        if self._out_buffer is None or len(self._out_buffer) != n:
+            self._out_buffer = np.empty(n, dtype=np.float32)
+        return self._out_buffer
 
     def _prepare_block(self, n: int):
         """Build T (n x n), S (n x 4) and the float64 scratch buffers for frame length n."""
@@ -98,6 +118,8 @@ class HighPassFilter:
         self.x2 = 0.0
         self.y1 = 0.0
         self.y2 = 0.0
+        if getattr(self, "_nat", None) is not None:
+            dsp_native.hpf_reset(self._nat)
 
     def reset(self):
         self.reset_state()
@@ -112,6 +134,9 @@ class HighPassFilter:
         if self._out_buffer is None or len(self._out_buffer) != n:
             self._out_buffer = np.empty(n, dtype=np.float32)
 
+        if self._nat is not None:
+            dsp_native.hpf_process(self._nat, dsp_native.f32c(frame), self._out_buffer, n)
+            return self._out_buffer
         if n == self._block_n and n >= 2:
             return self._process_block(frame)
         return self._process_loop(frame)

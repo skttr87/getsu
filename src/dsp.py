@@ -12,6 +12,7 @@ v1.2.6 gate changes:
 - Speech-guarded startup ambient profiler (median of non-speech frames).
 - Guarded dual-rate noise-floor tracking with a per-frame rise cap (0.5 dB) and lower clamp (-75 dBFS).
 """
+import math
 import threading
 from typing import Tuple, Optional, Any
 import numpy as np
@@ -25,6 +26,7 @@ from src.dsp_dynamics import (  # noqa: F401  re-exports
     TS_SKIP_SPEECH_PROB, _TS_BELL, TransientSuppressor, SpeechLeveler
 )
 from src.dsp_input import (InputDownmixer, DryBlend)  # noqa: F401  re-export
+from src import dsp_native
 
 
 _tls = threading.local()
@@ -37,6 +39,67 @@ def _scale_scratch(n: int) -> np.ndarray:
         buf = np.empty(n, dtype=np.float32)
         _tls.scale = buf
     return buf
+
+
+def _levels_scratch() -> np.ndarray:
+    """Per-thread float64 [peak, rms] output of the native pre-stage."""
+    buf = getattr(_tls, "levels", None)
+    if buf is None:
+        buf = np.zeros(2, dtype=np.float64)
+        _tls.levels = buf
+    return buf
+
+
+def _levels_db(peak: float, rms: float) -> Tuple[float, float]:
+    """Same dBFS conversion as calculate_levels (reference 32767 for PCM-range input, else 1.0)."""
+    ref = 32767.0 if peak > 100.0 else 1.0
+    peak_db = 20.0 * math.log10(max(peak / ref, 1e-5))
+    rms_db = 20.0 * math.log10(max(rms / ref, 1e-5))
+    return peak_db, rms_db
+
+
+def _process_native(
+    frame_mono: np.ndarray,
+    rnnoise: Optional[Any],
+    hpf: HighPassFilter,
+    gate: AdaptiveNoiseGate,
+    total_gain: float,
+    denoise_enabled: bool,
+    transient_suppressor: Optional[TransientSuppressor],
+    preclip_knee: float,
+) -> Tuple[np.ndarray, float, float, float]:
+    """
+    process_mono_frame on the native core (dspcore.dll): HPF, levels, pre-clip and RNNoise scaling in one call,
+    transient suppressor, gain and RNNoise un-scaling in one call; the gate stays in Python; the limiter in one
+    call. Three DLL calls per frame plus the RNNoise call itself. Used only when the stage objects were created
+    with the DLL (see process_mono_frame).
+    """
+    n = len(frame_mono)
+    frame_in = dsp_native.f32c(frame_mono)
+    mono = hpf.buffer_for(n)
+    scale_rn = denoise_enabled and rnnoise is not None
+    scaled = _scale_scratch(n) if scale_rn else mono
+    levels = _levels_scratch()
+    dsp_native.pre(hpf._nat, frame_in, mono, scaled, n, preclip_knee, scale_rn, levels)
+    input_peak_db, input_rms_db = _levels_db(float(levels[0]), float(levels[1]))
+
+    if scale_rn:
+        rn_out, speech_prob = rnnoise.process_frame(scaled)
+        src = dsp_native.f32c(rn_out)
+        unscale = True
+    else:
+        speech_prob = min(1.0, max(0.0, (input_rms_db + 45.0) / 20.0))
+        src = mono
+        unscale = False
+    ts_handle = transient_suppressor._nat if transient_suppressor is not None else None
+    dsp_native.post(ts_handle, src, mono, n, speech_prob, unscale, total_gain)
+
+    frame_mono = gate.process(mono, speech_prob, input_rms_db=input_rms_db, in_place=True)[0]
+    frame_out = dsp_native.f32c(frame_mono)
+    dsp_native.soft_limit_inplace(frame_out, 0.85)
+    if frame_out is not frame_mono:
+        np.copyto(frame_mono, frame_out)
+    return frame_mono, speech_prob, input_peak_db, input_rms_db
 
 
 def process_mono_frame(
@@ -69,6 +132,20 @@ def process_mono_frame(
     Returns:
       (processed_frame, speech_prob, input_peak_db, input_rms_db)
     """
+    # Native core: used when the HPF (and the transient suppressor, if any) was created with the DLL, and
+    # the optional leveler and dry blend are off (the defaults). Otherwise the Python stages below run.
+    if (
+        hpf is not None
+        and getattr(hpf, "_nat", None) is not None
+        and len(frame_mono) > 0
+        and leveler is None
+        and dry_blend is None
+        and (transient_suppressor is None or getattr(transient_suppressor, "_nat", None) is not None)
+    ):
+        return _process_native(
+            frame_mono, rnnoise, hpf, gate, total_gain, denoise_enabled, transient_suppressor, preclip_knee,
+        )
+
     # 1. High-Pass Filter
     if hpf is not None:
         frame_mono = hpf.process(frame_mono)

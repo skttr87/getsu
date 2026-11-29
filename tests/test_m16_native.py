@@ -159,6 +159,30 @@ class StageOracleTests(unittest.TestCase):
                     if name == "random":
                         self.assertGreater(changed, 20, "signal must exercise the spike path")
 
+    def test_other_frame_lengths_match_python(self):
+        rng = np.random.default_rng(21)
+        for n in (256, 960):
+            with _python_stages():
+                hp_ref = HighPassFilter()
+                ts_ref = TransientSuppressor()
+            hp_nat = HighPassFilter()
+            ts_nat = TransientSuppressor()
+            worst_hp = worst_ts = 0.0
+            for i in range(100):
+                x = (0.3 * rng.standard_normal(n)).astype(np.float32)
+                if i % 7 == 0:
+                    x[n // 2] += 2.5
+                ref_mono = hp_ref.process(x.copy()).copy()
+                nat_mono = hp_nat.process(x.copy()).copy()
+                worst_hp = max(worst_hp, float(np.max(np.abs(ref_mono - nat_mono))))
+                p = 0.9 if i % 2 else 0.05
+                a = ts_ref.process(ref_mono, p)
+                b = ts_nat.process(nat_mono, p)
+                worst_ts = max(worst_ts, float(np.max(np.abs(a - b))))
+            with self.subTest(n=n):
+                self.assertLess(worst_hp, TOL_STAGE)
+                self.assertLess(worst_ts, TOL_STAGE)
+
     def test_transient_prev_sample_survives_python_and_native_switch(self):
         ts = TransientSuppressor(skip_when_no_speech=False)
         ts._prev_sample = 0.25

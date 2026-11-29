@@ -444,8 +444,9 @@ class TestDSP(unittest.TestCase):
         self.assertGreaterEqual(attenuation_db, 6.0, f"Transient attenuation {attenuation_db:.1f} dB was < 6.0 dB")
 
     def test_voiced_speech_anchor_adapts_and_rejects_distant_bleed(self):
-        """Verify adaptive anchor seeds and down-expands far-field chatter > 14dB below anchor."""
+        """Verify adaptive anchor seeds and, with the old 14 dB margin set explicitly, down-expands far-field chatter."""
         gate = AdaptiveNoiseGate(lookahead=False, calibrate_startup=False)
+        gate.nearfield_margin_db = 14.0   # v1.4.0 value; the default is 60 (rule off) since v1.4.1
         frame = np.ones(FRAME_SIZE, dtype=np.float32) * 0.1
         
         # Seed anchor with strong primary user voice at -20 dBFS
@@ -464,6 +465,22 @@ class TestDSP(unittest.TestCase):
         # It must NOT open the gate as full near-field speech (is_open might stay false or gain <= 0.15).
         _, gain = gate.process(frame.copy() * 0.01, speech_prob=0.72, input_rms_db=-38.0)
         self.assertLessEqual(gain, 0.20, "Distant chatter must be suppressed / downward expanded")
+
+    def test_soft_voice_below_anchor_not_erased_by_default(self):
+        """v1.4.1: the distant-chatter rule is off by default, so soft speech 18 dB below the anchor opens the gate."""
+        gate = AdaptiveNoiseGate(lookahead=False, calibrate_startup=False)
+        self.assertGreaterEqual(gate.nearfield_margin_db, 60.0)
+        frame = np.ones(FRAME_SIZE, dtype=np.float32) * 0.1
+        for _ in range(15):
+            gate.process(frame.copy(), speech_prob=0.90, input_rms_db=-20.0)
+        for _ in range(50):
+            gate.process(frame.copy() * 0.001, speech_prob=0.05, input_rms_db=-65.0)
+        self.assertFalse(gate.is_open)
+        gain = 0.0
+        for _ in range(5):
+            _, gain = gate.process(frame.copy() * 0.01, speech_prob=0.72, input_rms_db=-38.0)
+        self.assertTrue(gate.is_open, "Soft speech below the anchor must open the gate")
+        self.assertGreaterEqual(gain, 0.5, "Soft speech below the anchor must pass (old 14 dB rule held it at <= 0.2)")
 
     def test_speech_leveler_destacks_mic_boost(self):
         """Verify leveler target shifts down by mic_boost_db to avoid compounding gain."""

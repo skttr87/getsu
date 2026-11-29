@@ -143,7 +143,10 @@ class AdaptiveNoiseGate:
 
         # Near-field voiced speech anchor state (eliminates distant cubicle chatter)
         self.user_anchor_db: float = -24.0
-        self.nearfield_margin_db: float = 14.0
+        # v1.4.1: 60 dB = distant-chatter rule effectively off. At 14 dB (v1.4.0) it erased soft speech (laptop words ok
+        # 50 % -> 66 % with it off, soft words 4 % -> 63 %) and removed only 1.5 dB more chatter; owner blind listening
+        # preferred it off (Sound Lab nf-1, lab 8, margin sweep 14-24 dB, 2026-11-29).
+        self.nearfield_margin_db: float = 60.0
         self._voiced_anchor_buffer: deque = deque(maxlen=150)
         self._anchor_sorted: list = []   # same values as the deque, kept sorted for the 90th percentile
         self._frames_since_nearfield: int = 1000

@@ -9,7 +9,7 @@
   Getsu removes keyboard clicks, fan hum, room noise and background voices from your microphone, for Discord, Steam, Zoom, games and OBS at once.
 </p>
 <p align="center">
-  This app is built in <a href="https://github.com/skttr87/code-sbx">code-sbx</a>.
+  This app is built inside <a href="https://github.com/skttr87/code-sbx">code-sbx</a>.
 </p>
 
 <p align="center">

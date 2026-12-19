@@ -117,8 +117,9 @@ class TestV131BluetoothJitterAdaptation(unittest.TestCase):
         return mock_stream.call_args[1].get('latency')
 
     def test_latency_adaptation_for_bluetooth_hfp(self):
+        # Input keeps the 35 ms jitter buffer; the output (local virtual cable) uses the lowest host setting.
         latency = self._start_with_bus(DeviceBusType.BLUETOOTH_HFP, 'AirPods Hands-Free AG Audio')
-        self.assertEqual(latency, 0.035)
+        self.assertEqual(latency, (0.035, 'low'))
 
     def test_latency_low_for_usb_or_internal(self):
         latency = self._start_with_bus(DeviceBusType.USB, 'Yeti USB Mic')

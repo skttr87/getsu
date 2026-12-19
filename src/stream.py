@@ -27,6 +27,21 @@ from src.diagnostics import info as log_info, log_start_failure
 SAMPLE_RATE_INT = int(SAMPLE_RATE)
 # PortAudio codes that mean "this device or rate did not open as requested": the open ladder steps down.
 LADDER_CODES = (-9996, -9997, -9999)
+# Host buffer (seconds) for a Bluetooth hands-free microphone: absorbs 2.4 GHz retries. It applies to the input
+# side only; the output side writes to a local virtual cable and uses PortAudio's lowest setting ('low').
+BLUETOOTH_HOST_LATENCY_S = 0.035
+
+
+def stream_latency_setting(input_bluetooth: bool, output_bluetooth: bool):
+    """
+    sounddevice `latency` for the duplex stream. Returns one value when both sides agree ('low', or the Bluetooth
+    constant when both are Bluetooth), else an (input, output) pair. Input Bluetooth and output local gives
+    (BLUETOOTH_HOST_LATENCY_S, 'low'). The engine passes output_bluetooth=input_bluetooth to restore the single
+    value on both sides.
+    """
+    in_lat = BLUETOOTH_HOST_LATENCY_S if input_bluetooth else 'low'
+    out_lat = BLUETOOTH_HOST_LATENCY_S if output_bluetooth else 'low'
+    return in_lat if in_lat == out_lat else (in_lat, out_lat)
 
 
 def refresh_input_index(index: Optional[int], name: Optional[str]) -> Optional[int]:
@@ -612,13 +627,27 @@ class AudioEngine:
             except Exception:
                 is_bluetooth = False
 
-            latency_setting = 0.035 if is_bluetooth else 'low'
+            # Output side: Bluetooth only when the output endpoint itself is Bluetooth (a separate lookup, so a
+            # failure here never clears the microphone's Bluetooth flag).
+            out_is_bluetooth = False
+            try:
+                from src.router import native_get_device_bus_type, DeviceBusType
+                out_dev_name = out_dev_info.get('name', '') if isinstance(out_dev_info, dict) else ''
+                out_bus = native_get_device_bus_type(out_dev_name or "", is_input=False)
+                out_is_bluetooth = out_bus in (DeviceBusType.BLUETOOTH_HFP, DeviceBusType.BLUETOOTH_A2DP,
+                                               DeviceBusType.BLUETOOTH_LE)
+            except Exception:
+                out_is_bluetooth = False
+
+            latency_setting = stream_latency_setting(is_bluetooth, out_is_bluetooth)
 
             log_info("[STREAM] Starting low-latency stream...")
             log_info(f"         Input  : [{self.input_device}] {in_dev_info['name']} ({self.in_channels} ch)")
             log_info(f"         Output : [{self.output_device}] {out_dev_info['name']} ({self.out_channels} ch)")
+            in_lat, out_lat = latency_setting if isinstance(latency_setting, tuple) else (latency_setting, latency_setting)
+            log_info(f"         Host latency: input {in_lat}, output {out_lat}")
             if is_bluetooth:
-                log_info("         Latency: Bluetooth Jitter Buffer (35ms RF smoothing)")
+                log_info("         Latency: Bluetooth Jitter Buffer on the microphone (35ms RF smoothing)")
             else:
                 log_info("         Blocksize: 10ms (480 samples @ 48kHz)")
             

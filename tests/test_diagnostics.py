@@ -1,3 +1,5 @@
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import os
 import subprocess
 import tempfile
@@ -129,7 +131,10 @@ class TestSaveReport(unittest.TestCase):
     def test_writes_timestamped_report(self, _dump, _name, _usb, _power):
         fake_sd = MagicMock()
         fake_sd.default.device = (3, 5)
-        with tempfile.TemporaryDirectory() as tmp, patch.dict("sys.modules", {"sounddevice": fake_sd}):
+        endpoint_lines = ["'Microphone (Realtek(R) Audio)' bus=HDAUDIO form_factor=4 kind=built_in",
+                          "    jack: port=integrated device, location=primary box, geo=14, color=0x000000, connected=True"]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("sys.modules", {"sounddevice": fake_sd}), \
+                patch("src.diagnostics.input_endpoint_lines", return_value=endpoint_lines):
             path = diag.save_report(os.path.join(tmp, "out"))
             self.assertTrue(os.path.isfile(path))
             self.assertTrue(os.path.basename(path).startswith("getsu-diagnostics-"))
@@ -138,9 +143,49 @@ class TestSaveReport(unittest.TestCase):
                 body = f.read()
         self.assertIn("== Device dump ==", body)
         self.assertIn("DUMP-TEXT", body)
+        self.assertIn("== Input endpoints (Windows bus, form factor, kind, jack) ==", body)
+        self.assertIn("jack: port=integrated device, location=primary box", body)
         self.assertIn("== USB power ==", body)
         self.assertIn("USB selective suspend AC: 0 (disabled)", body)
         self.assertIn("== getsu.log ==", body)
+
+
+class TestInputEndpointJackReport(unittest.TestCase):
+    def test_jack_text_names_the_values(self):
+        text = diag._jack_text({"port": 0, "gen": 0, "geo": 2, "color": 0xFF0000, "connected": True})
+        self.assertEqual(text, "port=jack, location=primary box, geo=front, color=0xFF0000, connected=True")
+
+    def test_jack_text_without_data(self):
+        self.assertEqual(diag._jack_text(None), "no jack data")
+
+    def test_endpoint_lines_show_bus_form_factor_kind_and_jack(self):
+        entries = [
+            {"name": "Mic in at front panel (Pink) (Realtek(R) Audio)", "bus": "HDAUDIO", "form_factor": 4,
+             "jack": {"port": 0, "gen": 0, "geo": 2, "color": 0, "connected": True}},
+            {"name": "Microphone (Realtek(R) Audio)", "bus": "HDAUDIO", "form_factor": 4,
+             "jack": {"port": 1, "gen": 0, "geo": 14, "color": 0, "connected": True}},
+        ]
+        with patch("src.win_audio.native_list_active_endpoints", return_value=entries):
+            lines = diag.input_endpoint_lines()
+        self.assertIn("'Mic in at front panel (Pink) (Realtek(R) Audio)' bus=HDAUDIO form_factor=4 kind=mic_jack", lines)
+        self.assertIn("'Microphone (Realtek(R) Audio)' bus=HDAUDIO form_factor=4 kind=built_in", lines)
+        self.assertIn("    jack: port=integrated device, location=primary box, geo=14, color=0x000000, connected=True", lines)
+
+    def test_no_endpoints_is_one_line(self):
+        with patch("src.win_audio.native_list_active_endpoints", return_value=[]):
+            self.assertEqual(diag.input_endpoint_lines(), ["no active capture endpoints reported by Windows"])
+
+    def test_failure_is_reported_not_raised(self):
+        with patch("src.win_audio.native_list_active_endpoints", side_effect=OSError("com down")):
+            lines = diag.input_endpoint_lines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("not available", lines[0])
+
+    def test_usb_power_name_uses_the_last_group(self):
+        self.assertEqual(diag._inner_name("Mic in at front panel (Pink) (Realtek(R) Audio)"), "Realtek(R) Audio")
+        self.assertEqual(diag._inner_name("Microphone (Jabra EVOLVE 20 MS)"), "Jabra EVOLVE 20 MS")
+        self.assertEqual(diag._inner_name("Microphone (Realtek(R) Audio)"), "Realtek(R) Audio")
+        self.assertEqual(diag._inner_name("Unbalanced (Name"), "Unbalanced (Name")
 
 
 if __name__ == "__main__":

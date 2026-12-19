@@ -98,7 +98,8 @@ class CheckForUpdatesTests(unittest.TestCase):
         from src.config import APP_VERSION
         with tempfile.TemporaryDirectory() as d, \
                 patch.object(diagnostics, "device_dump", return_value="(devices)"), \
-                patch.object(diagnostics, "usb_power_lines", return_value=[]):
+                patch.object(diagnostics, "usb_power_lines", return_value=[]), \
+                patch.object(diagnostics, "input_endpoint_lines", return_value=["(endpoints)"]):
             try:
                 path = diagnostics.save_report(d)
             except Exception as e:  # other sections may need real devices; the header is written first

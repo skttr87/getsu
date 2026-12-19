@@ -168,6 +168,45 @@ def describe_device(index: Optional[int], is_input: bool = True) -> str:
         return f"[{index}] (query failed: {e!r})"
 
 
+_PORT_NAMES = {0: "jack", 1: "integrated device", 2: "integrated and jack", 3: "unknown"}
+_GEN_NAMES = {0: "primary box", 1: "internal", 2: "separate", 3: "other"}
+_GEO_NAMES = {1: "rear", 2: "front", 7: "rear panel"}
+
+
+def _jack_text(jack: Optional[dict]) -> str:
+    """One line for the jack description of an endpoint: connection, location, colour and connected state."""
+    if not jack:
+        return "no jack data"
+    geo = jack.get("geo")
+    return (f"port={_PORT_NAMES.get(jack.get('port'), jack.get('port'))}, "
+            f"location={_GEN_NAMES.get(jack.get('gen'), jack.get('gen'))}, "
+            f"geo={_GEO_NAMES.get(geo, geo)}, color=0x{int(jack.get('color') or 0):06X}, "
+            f"connected={jack.get('connected')}")
+
+
+def input_endpoint_lines() -> List[str]:
+    """
+    Every active capture endpoint with its bus, form factor, device kind and jack description (read-only COM reads).
+    Never raises; a failure is reported as one line.
+    """
+    try:
+        from src.devices import kind_for_endpoint
+        from src.win_audio import native_list_active_endpoints
+        entries = native_list_active_endpoints(True)
+    except Exception as e:
+        return [f"input endpoints not available: {e!r}"]
+    if not entries:
+        return ["no active capture endpoints reported by Windows"]
+    lines: List[str] = []
+    for entry in entries:
+        name = entry.get("name") or ""
+        bus = entry.get("bus") or "UNKNOWN"
+        kind = kind_for_endpoint(name, bus, entry.get("form_factor"), entry.get("jack"))
+        lines.append(f"'{name}' bus={bus} form_factor={entry.get('form_factor')} kind={kind}")
+        lines.append(f"    jack: {_jack_text(entry.get('jack'))}")
+    return lines
+
+
 # ----------------------------------------------------------------------------- USB power (read-only)
 
 _CURRENT_LINE_RE = re.compile(r"Current\s+(AC|DC)\s+Power\s+Setting\s+Index:\s*0x([0-9a-fA-F]+)")
@@ -278,10 +317,12 @@ def usb_power_lines(device_name: str) -> List[str]:
 
 
 def _inner_name(device_name: str) -> str:
-    """'Microphone (Jabra EVOLVE 20 MS)' -> 'Jabra EVOLVE 20 MS'. Falls back to the whole name."""
-    m = re.search(r"\(([^()]+)\)\s*$", device_name or "")
-    text = (m.group(1) if m else (device_name or "")).strip()
-    return text
+    """
+    'Microphone (Jabra EVOLVE 20 MS)' -> 'Jabra EVOLVE 20 MS'; 'Microphone (Realtek(R) Audio)' -> 'Realtek(R) Audio'.
+    Uses the last top-level bracket group (device_labels.split_name). Falls back to the whole name.
+    """
+    from src.device_labels import split_name  # local import: device_labels imports the device module
+    return split_name(device_name or "")["title"].strip()
 
 
 def is_usb_microphone(device_name: str) -> bool:
@@ -352,6 +393,7 @@ def save_report(dest_dir: str) -> str:
     sections: List[str] = [f"Getsu {version} diagnostics report, created "
                            f"{datetime.datetime.now().isoformat(timespec='seconds')}"]
     sections.append("== Device dump ==\n" + device_dump())
+    sections.append("== Input endpoints (Windows bus, form factor, kind, jack) ==\n" + "\n".join(input_endpoint_lines()))
 
     try:
         import sounddevice as sd

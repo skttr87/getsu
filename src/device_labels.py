@@ -7,20 +7,49 @@ outer parentheses is shown as the title. The kind is the one devices.classify_de
 (bus enumerator and endpoint form factor reported by Windows; no device names or vendor IDs).
 """
 import re
-from typing import Dict
+from typing import Dict, Optional, Tuple
 
 from src.devices import DeviceKind, kind_label
 
-_NAME_RE = re.compile(r"^([^()]+?)\s*\((.+)\)\s*$")
 # Windows numbers a repeated endpoint: "2- MPOW Wireless Gaming Headset". The number is not part of the name.
 _ORDINAL_RE = re.compile(r"^\s*\d+\s*-\s*")
 
 
+def _last_group(text: str) -> Optional[Tuple[int, int]]:
+    """
+    Positions (index of "(", index of the closing ")") of the last top-level bracket group of text.
+    Brackets are matched from the end, so a nested group such as "(R)" inside the last group stays inside it.
+    Returns None when the text does not end with ")" or the brackets are unbalanced.
+    """
+    text = text.rstrip()
+    if not text.endswith(")"):
+        return None
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        char = text[index]
+        if char == ")":
+            depth += 1
+        elif char == "(":
+            depth -= 1
+            if depth == 0:
+                return index, len(text) - 1
+    return None
+
+
 def split_name(full: str) -> Dict[str, str]:
-    """Split "<endpoint word> (<device name>)" into the device name (title) and the endpoint word (prefix)."""
-    match = _NAME_RE.match(full)
-    if match:
-        return {"title": match.group(2).strip(), "prefix": match.group(1).strip()}
+    """
+    Split a Windows endpoint name into the device name (title) and the text before it (prefix).
+    The title is the content of the LAST top-level bracket group: "Mic in at front panel (Pink) (Realtek(R) Audio)"
+    gives title "Realtek(R) Audio" and prefix "Mic in at front panel (Pink)". A name without a usable group (no
+    brackets, unbalanced brackets, empty group, or no text before the group) is returned whole as the title.
+    """
+    span = _last_group(full or "")
+    if span is not None:
+        start, end = span
+        title = full[start + 1:end].strip()
+        prefix = full[:start].strip()
+        if title and prefix:
+            return {"title": title, "prefix": prefix}
     return {"title": full, "prefix": ""}
 
 

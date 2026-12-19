@@ -99,6 +99,44 @@ VT_UI4 = 19
 VT_LPWSTR = 31
 
 
+class JackPortConnection:
+    """EPxcPortConnection (devicetopology.h): how the jack's device is connected to the computer."""
+    JACK = 0
+    INTEGRATED_DEVICE = 1
+    BOTH_INTEGRATED_AND_JACK = 2
+    UNKNOWN = 3
+
+
+class JackGenLocation:
+    """EPcxGenLocation (devicetopology.h): general location of the jack."""
+    PRIMARY_BOX = 0
+    INTERNAL = 1
+    SEPARATE = 2
+    OTHER = 3
+
+
+class KSJACK_DESCRIPTION(ctypes.Structure):
+    """KSJACK_DESCRIPTION from devicetopology.h (all fields are 32-bit)."""
+    _fields_ = [
+        ('ChannelMapping', ctypes.c_uint32),
+        ('Color', ctypes.c_uint32),
+        ('ConnectionType', ctypes.c_int),
+        ('GeoLocation', ctypes.c_int),
+        ('GenLocation', ctypes.c_int),
+        ('PortConnection', ctypes.c_int),
+        ('IsConnected', ctypes.c_int),
+    ]
+
+
+# Interface IDs from devicetopology.h (IDeviceTopology, IConnector, IPart, IKsJackDescription).
+IID_IDeviceTopology = GUID(0x2a07407e, 0x6497, 0x4a18, (wintypes.BYTE * 8)(0x97, 0x87, 0x32, 0xf7, 0x9b, 0xd0, 0xd9, 0x8f))
+IID_IConnector = GUID(0x9c2c4058, 0x23f5, 0x41de, (wintypes.BYTE * 8)(0x87, 0x7a, 0xdf, 0x3a, 0xf2, 0x36, 0xa0, 0x9e))
+IID_IPart = GUID(0xae2de0e4, 0x5bca, 0x4f2d, (wintypes.BYTE * 8)(0xaa, 0x46, 0x5d, 0x13, 0xf8, 0xfd, 0xb3, 0xa9))
+IID_IKsJackDescription = GUID(0x4509f757, 0x2d46, 0x4637, (wintypes.BYTE * 8)(0x8e, 0x62, 0xce, 0x7d, 0xb9, 0x44, 0xf5, 0x7b))
+CLSCTX_ALL = 0x17
+_MAX_JACK_CONNECTORS = 8
+
+
 class EndpointFormFactor:
     """EndpointFormFactor enumeration from mmdeviceapi.h (values in declaration order, starting at 0).
     Source: https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/ne-mmdeviceapi-endpointformfactor
@@ -434,6 +472,7 @@ def clear_device_bus_type_cache():
     """Forget cached bus types and form factors. Call at the start of every device rescan (hotplug, manual refresh)."""
     _bus_type_cache.clear()
     _form_factor_cache.clear()
+    _jack_cache.clear()
 
 
 def native_get_device_bus_type_cached(device_id_or_name: Optional[str] = None, is_input: bool = True) -> str:
@@ -573,6 +612,159 @@ def native_get_device_form_factor_cached(device_name: Optional[str] = None, is_i
         return _form_factor_cache[key]
     value = native_get_device_form_factor(device_name, is_input=is_input)
     _form_factor_cache[key] = value
+    return value
+
+
+_jack_cache: dict = {}
+
+
+def _read_jack_description(pDev) -> Optional[Dict[str, int]]:
+    """
+    Jack description of one IMMDevice, read through its device topology: IMMDevice::Activate(IDeviceTopology) ->
+    IConnector::GetConnectedTo -> IPart -> IPart::Activate(IKsJackDescription). The first connector whose part
+    reports a jack wins. Returns {"port", "gen", "geo", "color", "connected"} or None. Read-only; every failure is None.
+    """
+    pTop = ctypes.c_void_p()
+    try:
+        dev_vtable = ctypes.cast(ctypes.cast(pDev, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+        Activate = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(GUID), wintypes.DWORD,
+                                      ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(dev_vtable[3])
+        if Activate(pDev, ctypes.byref(IID_IDeviceTopology), CLSCTX_ALL, None, ctypes.byref(pTop)) != 0 or not pTop:
+            return None
+        top_vtable = ctypes.cast(ctypes.cast(pTop, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+        GetConnectorCount = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.UINT))(top_vtable[3])
+        GetConnector = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))(top_vtable[4])
+        count = wintypes.UINT()
+        if GetConnectorCount(pTop, ctypes.byref(count)) != 0:
+            return None
+        for index in range(min(count.value, _MAX_JACK_CONNECTORS)):
+            pConn = ctypes.c_void_p()
+            pTo = ctypes.c_void_p()
+            pPart = ctypes.c_void_p()
+            pJack = ctypes.c_void_p()
+            try:
+                if GetConnector(pTop, index, ctypes.byref(pConn)) != 0 or not pConn:
+                    continue
+                conn_vtable = ctypes.cast(ctypes.cast(pConn, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+                GetConnectedTo = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(conn_vtable[8])
+                if GetConnectedTo(pConn, ctypes.byref(pTo)) != 0 or not pTo:
+                    continue
+                to_vtable = ctypes.cast(ctypes.cast(pTo, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+                QueryInterface = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p))(to_vtable[0])
+                if QueryInterface(pTo, ctypes.byref(IID_IPart), ctypes.byref(pPart)) != 0 or not pPart:
+                    continue
+                part_vtable = ctypes.cast(ctypes.cast(pPart, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+                PartActivate = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(GUID),
+                                                  ctypes.POINTER(ctypes.c_void_p))(part_vtable[13])
+                if PartActivate(pPart, CLSCTX_ALL, ctypes.byref(IID_IKsJackDescription), ctypes.byref(pJack)) != 0 or not pJack:
+                    continue
+                jack_vtable = ctypes.cast(ctypes.cast(pJack, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+                GetJackCount = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.UINT))(jack_vtable[3])
+                GetJackDescription = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, wintypes.UINT,
+                                                        ctypes.POINTER(KSJACK_DESCRIPTION))(jack_vtable[4])
+                jacks = wintypes.UINT()
+                if GetJackCount(pJack, ctypes.byref(jacks)) != 0 or jacks.value < 1:
+                    continue
+                desc = KSJACK_DESCRIPTION()
+                if GetJackDescription(pJack, 0, ctypes.byref(desc)) != 0:
+                    continue
+                return {
+                    "port": int(desc.PortConnection),
+                    "gen": int(desc.GenLocation),
+                    "geo": int(desc.GeoLocation),
+                    "color": int(desc.Color),
+                    "connected": bool(desc.IsConnected),
+                }
+            finally:
+                _release_com_ptr(pJack)
+                _release_com_ptr(pPart)
+                _release_com_ptr(pTo)
+                _release_com_ptr(pConn)
+        return None
+    except Exception as e:
+        logger.debug(f"_read_jack_description exception: {e}")
+        return None
+    finally:
+        _release_com_ptr(pTop)
+
+
+def _find_active_endpoint(device_name: str, is_input: bool):
+    """
+    IMMDevice of the active capture (is_input) or render endpoint with this friendly name or endpoint ID, or None.
+    The caller releases the returned pointer. The enumerator and collection are released here.
+    """
+    pEnum = None
+    pCol = None
+    try:
+        pEnum = ctypes.c_void_p()
+        if ole32.CoCreateInstance(ctypes.byref(CLSID_MMDeviceEnumerator), None, 1 | 2 | 4, ctypes.byref(IID_IMMDeviceEnumerator), ctypes.byref(pEnum)) != 0 or not pEnum:
+            return None
+        enum_vtable = ctypes.cast(ctypes.cast(pEnum, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+        if _is_endpoint_id(device_name):
+            GetDevice = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p))(enum_vtable[5])
+            pDev = ctypes.c_void_p()
+            if GetDevice(pEnum, device_name.strip(), ctypes.byref(pDev)) != 0 or not pDev:
+                return None
+            return pDev
+        EnumAudioEndpoints = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))(enum_vtable[3])
+        pCol = ctypes.c_void_p()
+        # DEVICE_STATE_ACTIVE = 1; eCapture = 1, eRender = 0
+        if EnumAudioEndpoints(pEnum, 1 if is_input else 0, 1, ctypes.byref(pCol)) != 0 or not pCol:
+            return None
+        col_vtable = ctypes.cast(ctypes.cast(pCol, ctypes.POINTER(ctypes.c_void_p)).contents, ctypes.POINTER(ctypes.c_void_p))
+        GetCount = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.UINT))(col_vtable[3])
+        Item = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))(col_vtable[4])
+        count = wintypes.UINT()
+        GetCount(pCol, ctypes.byref(count))
+        target_name_lower = device_name.lower().strip()
+        for i in range(count.value):
+            item_dev = ctypes.c_void_p()
+            if Item(pCol, i, ctypes.byref(item_dev)) != 0 or not item_dev:
+                continue
+            if _endpoint_name_matches(item_dev, target_name_lower):
+                return item_dev
+            _release_com_ptr(item_dev)
+        return None
+    except Exception as e:
+        logger.debug(f"_find_active_endpoint exception: {e}")
+        return None
+    finally:
+        _release_com_ptr(pCol)
+        _release_com_ptr(pEnum)
+
+
+def native_get_device_jack_info(device_name: Optional[str], is_input: bool = True) -> Optional[Dict[str, int]]:
+    """
+    Jack description (see _read_jack_description) of the active capture (is_input) or render endpoint given by
+    friendly name or endpoint ID. Read-only. Returns None when the endpoint or its jack data is not available.
+    The COM calls are synchronous and bounded (at most _MAX_JACK_CONNECTORS connectors); no timeout is applied.
+    """
+    if sys.platform != 'win32' or not ole32 or not device_name:
+        return None
+    pDev = None
+    try:
+        _safe_co_initialize()
+        pDev = _find_active_endpoint(device_name, is_input)
+        if not pDev:
+            return None
+        return _read_jack_description(pDev)
+    except Exception as e:
+        logger.debug(f"native_get_device_jack_info exception: {e}")
+        return None
+    finally:
+        _release_com_ptr(pDev)
+
+
+def native_get_device_jack_info_cached(device_name: Optional[str] = None, is_input: bool = True) -> Optional[Dict[str, int]]:
+    """
+    native_get_device_jack_info() memoised per (device_name, is_input), including None results.
+    Cleared together with the bus-type cache by clear_device_bus_type_cache().
+    """
+    key = (device_name, bool(is_input))
+    if key in _jack_cache:
+        return _jack_cache[key]
+    value = native_get_device_jack_info(device_name, is_input=is_input)
+    _jack_cache[key] = value
     return value
 
 
@@ -775,7 +967,10 @@ def _describe_endpoint(pDev) -> Optional[Dict[str, Any]]:
     finally:
         if pStore.value:
             _release_com_ptr(pStore)
-    return {"id": endpoint_id, "name": name, "bus": bus, "form_factor": form_factor}
+    jack = None
+    if bus in (DeviceBusType.INTERNAL_HD, DeviceBusType.INTEL_AUDIO):
+        jack = _read_jack_description(pDev)
+    return {"id": endpoint_id, "name": name, "bus": bus, "form_factor": form_factor, "jack": jack}
 
 
 def _enumerate_endpoints(is_input: bool, state_mask: int) -> List[Dict[str, Any]]:

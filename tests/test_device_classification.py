@@ -4,6 +4,8 @@ Device classification from Windows data (bus enumerator and endpoint form factor
 The CoreAudio readers are replaced by fake property stores keyed by (friendly name, is_input).
 Names include non-English ones, because classification must not depend on the Windows language.
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import ctypes
 import inspect
 import unittest
@@ -17,11 +19,14 @@ from src.devices import (
     get_physical_output_device,
     is_laptop_microphone,
     is_virtual_input_device,
+    kind_for_endpoint,
     kind_label,
 )
 from src.router import (
     DeviceBusType,
     EndpointFormFactor,
+    JackGenLocation,
+    JackPortConnection,
     PROPVARIANT,
     _form_factor_from_variant,
     clear_device_bus_type_cache,
@@ -34,12 +39,15 @@ class FakeEndpointStore(unittest.TestCase):
     def setUp(self):
         self.buses = {}
         self.form_factors = {}
+        self.jacks = {}
         clear_device_bus_type_cache()
         self._patches = [
             patch("src.win_audio.native_get_device_bus_type",
                   side_effect=lambda name, is_input=True: self.buses.get((name, is_input), DeviceBusType.UNKNOWN)),
             patch("src.win_audio.native_get_device_form_factor",
                   side_effect=lambda name, is_input=True: self.form_factors.get((name, is_input))),
+            patch("src.win_audio.native_get_device_jack_info",
+                  side_effect=lambda name, is_input=True: self.jacks.get((name, is_input))),
             patch("src.devices._start_enumeration_pass"),
         ]
         for p in self._patches:
@@ -412,6 +420,103 @@ class TestLaptopMicrophone(FakeEndpointStore):
         self.assertFalse(is_laptop_microphone("Headset Microphone (Realtek)"))
         self.assertFalse(is_laptop_microphone("Unknown Mic"))
         self.assertFalse(is_laptop_microphone(""))
+
+
+def _jack(port, gen=JackGenLocation.PRIMARY_BOX, geo=2, connected=True):
+    return {"port": port, "gen": gen, "geo": geo, "color": 0, "connected": connected}
+
+
+class TestDesktopJackMicrophone(FakeEndpointStore):
+    """A desktop front or rear mic jack reports the HDAUDIO microphone form factor too; the jack data tells them apart."""
+
+    def test_front_panel_jack_is_mic_jack(self):
+        name = "Mic in at front panel (Pink) (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.jacks[(name, True)] = _jack(JackPortConnection.JACK, JackGenLocation.PRIMARY_BOX, geo=2)
+        self.assertEqual(classify_device(name, True), DeviceKind.MIC_JACK)
+
+    def test_rear_panel_jack_on_intel_audio_is_mic_jack(self):
+        name = "Microphone (Intel Smart Sound)"
+        self.endpoint(name, DeviceBusType.INTEL_AUDIO, EndpointFormFactor.MICROPHONE)
+        self.jacks[(name, True)] = _jack(JackPortConnection.JACK, JackGenLocation.OTHER, geo=1)
+        self.assertEqual(classify_device(name, True), DeviceKind.MIC_JACK)
+
+    def test_integrated_microphone_stays_built_in(self):
+        name = "Microphone (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.jacks[(name, True)] = _jack(JackPortConnection.INTEGRATED_DEVICE, JackGenLocation.PRIMARY_BOX, geo=14)
+        self.assertEqual(classify_device(name, True), DeviceKind.BUILT_IN)
+        self.assertTrue(is_laptop_microphone(name))
+
+    def test_jack_at_an_internal_location_stays_built_in(self):
+        name = "Microphone (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.jacks[(name, True)] = _jack(JackPortConnection.JACK, JackGenLocation.INTERNAL)
+        self.assertEqual(classify_device(name, True), DeviceKind.BUILT_IN)
+
+    def test_both_integrated_and_jack_and_unknown_port_stay_built_in(self):
+        name = "Microphone (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        for port in (JackPortConnection.BOTH_INTEGRATED_AND_JACK, JackPortConnection.UNKNOWN):
+            self.jacks[(name, True)] = _jack(port)
+            self.assertEqual(classify_device(name, True), DeviceKind.BUILT_IN, f"port {port}")
+
+    def test_missing_jack_data_keeps_built_in(self):
+        name = "Microphone (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.assertEqual(classify_device(name, True), DeviceKind.BUILT_IN)
+        self.assertEqual(kind_for_endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE, None),
+                         DeviceKind.BUILT_IN)
+        self.assertEqual(kind_for_endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE, {}),
+                         DeviceKind.BUILT_IN)
+        self.assertEqual(kind_for_endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE,
+                                           {"port": JackPortConnection.JACK}), DeviceKind.BUILT_IN)
+
+    def test_jack_data_is_not_read_for_other_form_factors_or_buses(self):
+        name = "Line In (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.LINE_LEVEL)
+        self.jacks[(name, True)] = _jack(JackPortConnection.JACK)
+        self.assertEqual(classify_device(name, True), DeviceKind.LINE_IN)
+        usb = "Microphone (USB Audio)"
+        self.endpoint(usb, DeviceBusType.USB, EndpointFormFactor.MICROPHONE)
+        self.jacks[(usb, True)] = _jack(JackPortConnection.JACK)
+        self.assertEqual(classify_device(usb, True), DeviceKind.USB_MIC)
+
+    def test_kind_for_endpoint_jack_rule_without_com(self):
+        mic = EndpointFormFactor.MICROPHONE
+        self.assertEqual(kind_for_endpoint("x", DeviceBusType.INTERNAL_HD, mic, _jack(JackPortConnection.JACK)),
+                         DeviceKind.MIC_JACK)
+        self.assertEqual(kind_for_endpoint("x", DeviceBusType.INTEL_AUDIO, mic,
+                                           _jack(JackPortConnection.JACK, JackGenLocation.INTERNAL)),
+                         DeviceKind.BUILT_IN)
+        self.assertEqual(kind_for_endpoint("x", DeviceBusType.INTERNAL_HD, mic, None), DeviceKind.BUILT_IN)
+
+    def test_mic_jack_label(self):
+        self.assertEqual(kind_label(DeviceKind.MIC_JACK, is_input=True), "Microphone jack")
+
+    def test_mic_jack_is_not_the_laptop_microphone(self):
+        name = "Mic in at front panel (Pink) (Realtek(R) Audio)"
+        self.endpoint(name, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.jacks[(name, True)] = _jack(JackPortConnection.JACK)
+        self.assertFalse(is_laptop_microphone(name))
+
+    def test_mic_jack_ranks_after_usb_mic_and_before_built_in_and_default(self):
+        jack = "Mic in at front panel (Pink) (Realtek(R) Audio)"
+        builtin = "Microphone (Realtek(R) Audio)"
+        usb = "Studio Mic"
+        self.endpoint(jack, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.jacks[(jack, True)] = _jack(JackPortConnection.JACK)
+        self.endpoint(builtin, DeviceBusType.INTERNAL_HD, EndpointFormFactor.MICROPHONE)
+        self.endpoint(usb, DeviceBusType.USB, EndpointFormFactor.MICROPHONE)
+        sd = MagicMock()
+        sd.query_hostapis.return_value = [{'name': 'Windows WASAPI', 'default_input_device': 0}]
+        sd.default.device = (0, -1)
+        inputs = [{'index': 0, 'name': builtin}, {'index': 1, 'name': jack}, {'index': 2, 'name': usb}]
+        with patch("src.devices.sd", sd), patch("src.devices.get_input_devices", return_value=inputs):
+            self.assertEqual(auto_select_input_device()['index'], 2)
+        inputs = [{'index': 0, 'name': builtin}, {'index': 1, 'name': jack}]
+        with patch("src.devices.sd", sd), patch("src.devices.get_input_devices", return_value=inputs):
+            self.assertEqual(auto_select_input_device()['index'], 1)
 
 
 class TestNoBrandKeywords(unittest.TestCase):

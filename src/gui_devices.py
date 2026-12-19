@@ -58,6 +58,7 @@ _GLYPH_FOR_KIND = {
     DeviceKind.WIRED_HEADSET: "headset",
     DeviceKind.BUILT_IN: "builtin",
     DeviceKind.USB_MIC: "mic",
+    DeviceKind.MIC_JACK: "mic",
     DeviceKind.LINE_IN: "mic",
     DeviceKind.OTHER: "mic",
 }

@@ -25,6 +25,7 @@ from src.win_audio import (  # noqa: F401  re-exports, see the comment above
     native_get_current_default_playback, _is_endpoint_id, native_get_device_bus_type,
     _bus_type_cache, clear_device_bus_type_cache, native_get_device_bus_type_cached,
     _form_factor_from_variant, native_get_device_form_factor_cached,
+    JackPortConnection, JackGenLocation, native_get_device_jack_info_cached,
     native_get_cable_capture_guid, native_get_physical_capture_guid, ENDPOINT_GUID_PATTERN,
     native_set_default_endpoint, get_audio_restore_exe
 )

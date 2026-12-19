@@ -157,7 +157,7 @@ def _endpoints(entries: List[Dict], is_input: bool) -> List[Endpoint]:
             id=entry["id"],
             name=name,
             is_virtual=is_virtual_endpoint(name, bus),
-            kind=kind_for_endpoint(name, bus, entry.get("form_factor")),
+            kind=kind_for_endpoint(name, bus, entry.get("form_factor"), entry.get("jack")),
             is_getsu_cable=is_getsu_cable_endpoint(name),
         ))
     return result

@@ -118,6 +118,7 @@ class DeviceKind:
     USB_MIC = "usb_mic"
     WIRED_HEADSET = "wired_headset"
     BUILT_IN = "built_in"
+    MIC_JACK = "mic_jack"
     LINE_IN = "line_in"
     VIRTUAL = "virtual"
     OTHER = "other"
@@ -129,6 +130,7 @@ _INPUT_LABELS = {
     DeviceKind.USB_MIC: "USB microphone",
     DeviceKind.WIRED_HEADSET: "Wired headset",
     DeviceKind.BUILT_IN: "Built-in microphone",
+    DeviceKind.MIC_JACK: "Microphone jack",
     DeviceKind.LINE_IN: "Line in",
     DeviceKind.VIRTUAL: "Virtual device",
     DeviceKind.OTHER: "Microphone",
@@ -171,6 +173,15 @@ def _form_factor(name: str, is_input: bool) -> Optional[int]:
         return None
 
 
+def _jack_info(name: str, is_input: bool) -> Optional[Dict[str, int]]:
+    """Cached jack description of the endpoint (see win_audio.native_get_device_jack_info) or None when not available."""
+    try:
+        from src.router import native_get_device_jack_info_cached
+        return native_get_device_jack_info_cached(name, is_input=is_input)
+    except Exception:
+        return None
+
+
 def _is_virtual(name: str, bus: str) -> bool:
     """Virtual cable or virtual software device.
     Software buses (SWD) and the ROOT enumerator are virtual: real audio hardware never enumerates under ROOT.
@@ -205,6 +216,7 @@ def classify_device(name: str, is_input: bool = True) -> str:
     - bus enumerator USB with form factor Headset, Headphones or Handset -> usb_headset
     - bus enumerator USB with form factor Microphone -> usb_mic
     - bus enumerator HDAUDIO / INTELAUDIO: LineLevel -> line_in; Headset or Headphones (3.5 mm jack) -> wired_headset;
+      Microphone -> mic_jack when the jack data says a front or rear panel jack, otherwise built_in;
       anything else -> built_in
     - anything else (including an unknown enumerator) -> other
     is_input selects the capture (True) or render (False) endpoint with this friendly name.
@@ -215,15 +227,36 @@ def classify_device(name: str, is_input: bool = True) -> str:
 
     bus = _bus_type(name, is_input)
     form_factor = None
+    jack = None
     if bus in (DeviceBusType.USB, DeviceBusType.INTERNAL_HD, DeviceBusType.INTEL_AUDIO):
         form_factor = _form_factor(name, is_input)
-    return kind_for_endpoint(name, bus, form_factor)
+    if bus in (DeviceBusType.INTERNAL_HD, DeviceBusType.INTEL_AUDIO) and is_input:
+        from src.router import EndpointFormFactor
+        if form_factor == EndpointFormFactor.MICROPHONE:
+            jack = _jack_info(name, is_input)
+    return kind_for_endpoint(name, bus, form_factor, jack)
 
 
-def kind_for_endpoint(name: str, bus: str, form_factor: Optional[int]) -> str:
+def is_desktop_jack_microphone(jack: Optional[Dict[str, int]]) -> bool:
     """
-    The classify_device() rules for an endpoint whose bus type and form factor are already known
-    (see native_list_active_endpoints). form_factor is only read for USB and HDAUDIO / INTELAUDIO buses.
+    True when the jack data says a microphone jack on the computer case (PortConnection is a jack, and the
+    location is not internal). Missing or partial data is False, so the device keeps the built-in kind.
+    """
+    if not jack:
+        return False
+    from src.router import JackPortConnection, JackGenLocation
+    port = jack.get("port")
+    location = jack.get("gen")
+    if port is None or location is None:
+        return False
+    return port == JackPortConnection.JACK and location != JackGenLocation.INTERNAL
+
+
+def kind_for_endpoint(name: str, bus: str, form_factor: Optional[int], jack: Optional[Dict[str, int]] = None) -> str:
+    """
+    The classify_device() rules for an endpoint whose bus type, form factor and jack description are already known
+    (see native_list_active_endpoints). form_factor is only read for USB and HDAUDIO / INTELAUDIO buses; jack only
+    for HDAUDIO / INTELAUDIO endpoints with form factor Microphone.
     """
     if not name:
         return DeviceKind.OTHER
@@ -244,6 +277,8 @@ def kind_for_endpoint(name: str, bus: str, form_factor: Optional[int]) -> str:
             return DeviceKind.LINE_IN
         if form_factor in (EndpointFormFactor.HEADSET, EndpointFormFactor.HEADPHONES):
             return DeviceKind.WIRED_HEADSET
+        if form_factor == EndpointFormFactor.MICROPHONE and is_desktop_jack_microphone(jack):
+            return DeviceKind.MIC_JACK
         return DeviceKind.BUILT_IN
     return DeviceKind.OTHER
 
@@ -459,7 +494,7 @@ def auto_select_input_device(candidates: Optional[List[Dict]] = None) -> Dict:
     """
     Select best input microphone (virtual devices are never selected):
     1. USB headset or wired headset (device enumeration order)
-    2. USB microphone
+    2. USB microphone, then a microphone in a desktop jack (mic_jack)
     3. Windows default input, unless it is a Bluetooth headset. A Bluetooth microphone switches the headset
        to hands-free mode and drops all audio to call quality.
     4. Bluetooth headset
@@ -489,8 +524,11 @@ def auto_select_input_device(candidates: Optional[List[Dict]] = None) -> Dict:
     if chosen is not None:
         return chosen
 
-    # 2. USB microphone
+    # 2. USB microphone, or a microphone plugged into a desktop jack. Both are a microphone the user connected
+    # on purpose, like the wired headset above; a jack is not the laptop's built-in mic, so it ranks here, not at 5.
     chosen = first_of(DeviceKind.USB_MIC)
+    if chosen is None:
+        chosen = first_of(DeviceKind.MIC_JACK)
     if chosen is not None:
         return chosen
 

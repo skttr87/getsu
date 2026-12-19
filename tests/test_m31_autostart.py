@@ -354,6 +354,37 @@ class TestGuiAutostartHooks(unittest.TestCase):
         self.assertFalse(obj._try_resume())
         obj.toggle_stream.assert_not_called()
 
+    def test_resume_wait_constants_exist(self):
+        """Issue #4: the worker read autostart.RESUME_WAIT_S / RESUME_POLL_S, which did not exist, so it always failed."""
+        self.assertGreaterEqual(autostart.RESUME_WAIT_S, 10.0)
+        self.assertGreater(autostart.RESUME_POLL_S, 0.0)
+        self.assertLess(autostart.RESUME_POLL_S, autostart.RESUME_WAIT_S)
+
+    def test_resume_worker_starts_noise_cancellation(self):
+        obj = self._obj()
+        obj._try_resume = MagicMock(return_value=True)
+        with patch("builtins.print") as printed:
+            obj._resume_filter_worker()
+        obj._try_resume.assert_called_once()
+        self.assertFalse(obj._resume_pending)
+        self.assertFalse(any("Resume failed" in str(c) for c in printed.call_args_list), printed.call_args_list)
+
+    def test_resume_worker_retries_until_ready(self):
+        obj = self._obj()
+        obj._try_resume = MagicMock(side_effect=[False, False, True])
+        with patch.object(gui.autostart, "RESUME_POLL_S", 0.0), patch("builtins.print") as printed:
+            obj._resume_filter_worker()
+        self.assertEqual(obj._try_resume.call_count, 3)
+        self.assertFalse(any("Resume failed" in str(c) for c in printed.call_args_list), printed.call_args_list)
+
+    def test_hide_viewport_window_hides_the_getsu_window(self):
+        obj = self._obj()
+        fake = MagicMock()
+        fake.FindWindowW.return_value = 1234
+        with patch.object(gui, "user32", fake):
+            obj._hide_viewport_window()
+        fake.ShowWindow.assert_called_once_with(1234, gui.SW_HIDE)
+
     def test_toggle_autostart_flips_the_entry(self):
         obj = self._obj()
         with patch.object(gui.autostart, "is_enabled", return_value=False), \

@@ -25,6 +25,10 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APPROVED_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 VALUE_NAME = "Getsu"
 MINIMIZED_ARG = "--minimized"
+# Resume after a Start with Windows launch: keep trying for up to RESUME_WAIT_S seconds (audio devices and the
+# virtual cable can appear a little after sign-in), one attempt every RESUME_POLL_S seconds.
+RESUME_WAIT_S = 20.0
+RESUME_POLL_S = 1.0
 
 
 def is_frozen() -> bool:

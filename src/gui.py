@@ -846,6 +846,12 @@ class GetsuGUI(
         except Exception as e:
             print(f"[WARN] Failed to center window: {e}")
 
+        # DearPyGui shows the viewport again on its first frames and after a viewport resize (_fit_window_height), so
+        # the early hide above does not last: hide again once the layout is settled (issue #4).
+        if self._start_minimized:
+            dpg.render_dearpygui_frame()
+            self._hide_viewport_window()
+
         self._refresh_mic_widgets()
         self._update_cable_banner()
 
@@ -886,6 +892,15 @@ class GetsuGUI(
         self._ui_queue.close()
 
         dpg.destroy_context()
+
+    def _hide_viewport_window(self):
+        """Hides the Getsu window (a Start with Windows launch); the tray or a second launch restores it."""
+        try:
+            hwnd = user32.FindWindowW(None, "Getsu - AI Noise Cancellation")
+            if hwnd:
+                user32.ShowWindow(hwnd, SW_HIDE)
+        except Exception as e:
+            print(f"[WARN] Failed to hide the window: {e}")
 
     def _fit_window_height(self):
         """

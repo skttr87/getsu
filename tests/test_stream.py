@@ -1,3 +1,5 @@
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from unittest.mock import MagicMock, patch
 import numpy as np

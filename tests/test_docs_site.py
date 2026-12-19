@@ -4,6 +4,8 @@ Covers the text rules (no long dashes, no emoji), the self-hosted font and licen
 the outbound-request rule, the placeholders for release-time numbers, and that the
 version rewrites in scripts/publish.py still hit each spot exactly once.
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import importlib.util
 import os
 import pathlib

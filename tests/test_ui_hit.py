@@ -1,4 +1,6 @@
-﻿"""Geometric hit testing for the main window clicks (src/ui_hit.py)."""
+"""Geometric hit testing for the main window clicks (src/ui_hit.py)."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 
 from src import ui_hit

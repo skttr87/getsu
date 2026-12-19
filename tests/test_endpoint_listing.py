@@ -1,4 +1,6 @@
 """Endpoint listing helpers: bus enumerator mapping, classification from known bus and form factor."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from unittest.mock import patch
 

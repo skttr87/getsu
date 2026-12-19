@@ -1,3 +1,5 @@
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from src.host_api_resolver import (
     resolve_pair,

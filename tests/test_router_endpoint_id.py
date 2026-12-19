@@ -1,4 +1,6 @@
 """Endpoint ID versus friendly name detection used by the CoreAudio readers in src/router.py."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 
 from src.router import _is_endpoint_id

@@ -1,4 +1,6 @@
 """No emoji or pictographic symbols in the GUI source strings (rules.md section 7)."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import glob
 import io
 import os

@@ -3,6 +3,8 @@ Unit Tests for Getsu Headless CLI Batch Audio Processor.
 Tests sample-accurate duration matching, 44.1kHz -> 48kHz resampling, linked stereo,
 overwrite guards, and telemetry reporting.
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import os
 import wave
 import json

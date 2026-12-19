@@ -1,4 +1,6 @@
 """Level meter bars stay inside the meter at every display scale (the last bar was clipped at 125 %)."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 
 from src import gui_hero

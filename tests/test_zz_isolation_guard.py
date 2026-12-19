@@ -32,22 +32,39 @@ class TestLogIsolation(unittest.TestCase):
         self.assertEqual(now, before, f"the tests wrote to {_isolation.REAL_LOG_PATH}")
 
 
-class TestPortAudioAndComIsolation(unittest.TestCase):
-    def test_real_query_devices_is_refused(self):
+class _RefusalTestCase(unittest.TestCase):
+    """The refusal tests below call the stand-ins on purpose; their entries are removed so the final check sees only accidents."""
+
+    def expect_refused(self, call):
+        before = len(_isolation.REFUSED)
         with self.assertRaises(_isolation.RealCallRefused):
-            sd.query_devices()
+            call()
+        del _isolation.REFUSED[before:]
+
+
+class TestPortAudioAndComIsolation(_RefusalTestCase):
+    def test_real_query_devices_is_refused(self):
+        self.expect_refused(sd.query_devices)
 
     def test_real_query_hostapis_is_refused(self):
-        with self.assertRaises(_isolation.RealCallRefused):
-            sd.query_hostapis()
+        self.expect_refused(sd.query_hostapis)
 
     def test_real_stream_is_refused(self):
-        with self.assertRaises(_isolation.RealCallRefused):
-            sd.InputStream(samplerate=48000)
+        self.expect_refused(lambda: sd.InputStream(samplerate=48000))
 
     def test_com_is_refused(self):
-        with self.assertRaises(_isolation.RealCallRefused):
-            win_audio.ole32.CoCreateInstance(None, None, 1, None, None)
+        self.expect_refused(lambda: win_audio.ole32.CoCreateInstance(None, None, 1, None, None))
+
+
+class TestZNoStreamWasAttempted(unittest.TestCase):
+    """Runs last in this module (name sorts after the other classes). A refused call means a test reached a real
+    PortAudio or COM entry point without patching it. Production code catches most of those refusals, so only
+    opening or playing a stream fails here. _isolation.REFUSED holds every refused name for a closer look."""
+
+    def test_no_test_tried_to_open_or_play_a_stream(self):
+        attempts = [name for name in _isolation.REFUSED
+                    if name.startswith("sounddevice.") and name.split(".", 1)[1] in _isolation.STREAM_ENTRY_POINTS]
+        self.assertEqual(attempts, [], "a test tried to open or play an audio stream")
 
 
 if __name__ == "__main__":

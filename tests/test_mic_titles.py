@@ -1,3 +1,5 @@
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 
 from src.device_labels import display_titles, strip_ordinal

@@ -5,6 +5,8 @@ Unit tests for v1.3.1 improvements:
 - Dynamic Bluetooth Hands-Free (HFP) jitter buffer adaptation
 - Type-safe device resolution and error recovery
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -77,7 +79,8 @@ class TestV131PlaybackResolution(unittest.TestCase):
             {'index': 1, 'name': 'Realtek Speakers', 'hostapi': 'Windows WASAPI', 'inputs': 0, 'outputs': 2},
             {'index': 2, 'name': 'USB Wireless Headset', 'hostapi': 'Windows WASAPI', 'inputs': 0, 'outputs': 2},
         ]
-        with patch("src.devices.get_all_devices", return_value=mock_devices):
+        with patch("src.devices.get_all_devices", return_value=mock_devices), \
+                patch("sounddevice._terminate"), patch("sounddevice._initialize"):
             with patch("src.router.native_get_current_default_playback", return_value=("{guid-usb}", "USB Wireless Headset")):
                 selected = get_physical_output_device(force_rescan=True)
                 self.assertIsNotNone(selected)
@@ -104,6 +107,8 @@ class TestV131BluetoothJitterAdaptation(unittest.TestCase):
                 patch("src.win_audio.native_get_device_bus_type", side_effect=bus_patch), \
                 patch("sounddevice.query_devices", side_effect=lambda i=None, *a, **k: devices if i is None else devices[i]), \
                 patch("sounddevice.query_hostapis", return_value=hostapis), \
+                patch("sounddevice._terminate"), patch("sounddevice._initialize"), \
+                patch("src.devices.check_vbcable_status", return_value=(False, None, None)), \
                 patch("sounddevice.Stream") as mock_stream:
             engine = AudioEngine(input_device=0, output_device=1, denoise_enabled=False, high_pass_enabled=False)
             engine.start()

@@ -1,4 +1,6 @@
 """Build guard and fallback behaviour of the dark tray menu switch (src/win_theme.py)."""
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from unittest.mock import MagicMock, patch
 

@@ -1,3 +1,5 @@
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 from unittest.mock import patch, MagicMock
 from src.devices import is_virtual_input_device, VIRTUAL_INPUT_BLACKLIST

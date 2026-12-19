@@ -7,6 +7,8 @@ Tests for the M1.2 DSP hot-path changes:
 - AudioEngine callback without the watchdog lock
 - Bus-type cache and its invalidation on device enumeration passes
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import time
 import unittest
 from unittest.mock import MagicMock, patch

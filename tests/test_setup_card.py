@@ -2,6 +2,8 @@
 State rules of the first-run card (replaces the old VB-Cable modal) and the device glyph mapping.
 The GUI object is created without __init__ (no DearPyGui context, no audio), so only the pure rules run here.
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 
 from src import gui as g

@@ -1,6 +1,8 @@
 """
 Unit Tests for DSP Filter, Noise Gate, and RNNoise Inference.
 """
+import _isolation  # noqa: F401  (first: keeps this module off the real log and devices)
+
 import unittest
 import numpy as np
 from src.dsp import (

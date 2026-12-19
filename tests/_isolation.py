@@ -33,16 +33,25 @@ TEMP_CONFIG = os.path.join(TEMP_DIR, "config.json")
 TEMP_APPDATA = os.path.join(TEMP_DIR, "appdata")
 os.makedirs(TEMP_APPDATA, exist_ok=True)
 
-REFUSED_SD_ENTRY_POINTS = ("query_devices", "query_hostapis", "_initialize", "_terminate", "play", "stop",
+REFUSED_SD_ENTRY_POINTS = ("query_devices", "query_hostapis", "play", "stop",
                            "InputStream", "OutputStream", "RawStream", "Stream")
+# Re-initialising PortAudio is replaced by a no-op (the tests never need it); it cannot reach the audio devices.
+NOOP_SD_ENTRY_POINTS = ("_initialize", "_terminate")
+STREAM_ENTRY_POINTS = ("play", "stop", "InputStream", "OutputStream", "RawStream", "Stream")
 
 
 class RealCallRefused(RuntimeError):
     """Raised when a test reaches a real PortAudio or COM entry point without patching it."""
 
 
+# Names of every refused call, in order. Production code often catches exceptions, so a refusal can pass a test
+# unnoticed; tests/test_zz_isolation_guard.py fails the run when this list is not empty.
+REFUSED: list = []
+
+
 def _refuse(name):
     def _stand_in(*args, **kwargs):
+        REFUSED.append(name)
         raise RealCallRefused(f"tests must not call the real {name}; patch it in the test")
     _stand_in.__name__ = name
     return _stand_in
@@ -59,6 +68,9 @@ _patchers = [patch.object(_cfg, "CONFIG_FILE", TEMP_CONFIG), patch.object(_win_a
 for _name in REFUSED_SD_ENTRY_POINTS:
     if hasattr(sd, _name):
         _patchers.append(patch.object(sd, _name, _refuse(f"sounddevice.{_name}")))
+for _name in NOOP_SD_ENTRY_POINTS:
+    if hasattr(sd, _name):
+        _patchers.append(patch.object(sd, _name, lambda *a, **k: None))
 for _p in _patchers:
     _p.start()
 

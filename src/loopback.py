@@ -126,15 +126,24 @@ def _release(ptr) -> None:
 class LoopbackCapture:
     """One loopback stream on the default playback endpoint. start() returns the mix format or raises OSError."""
 
-    def __init__(self, sink: Callable[[np.ndarray], None]):
+    def __init__(self, sink: Callable[[np.ndarray], None], endpoint_id: Optional[str] = None):
+        """endpoint_id: the exact playback endpoint to capture (IMMDeviceEnumerator::GetDevice). None means the
+        default playback endpoint at the time of start()."""
         self._sink = sink
+        self._endpoint_id = endpoint_id
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._ready = threading.Event()
+        self._alive = False
         self._error: Optional[str] = None
         self.format: Optional[LoopbackFormat] = None
         self.packets = 0
         self.silent_packets = 0
+
+    def is_alive(self) -> bool:
+        """True while the capture thread is pumping. False after stop, or after the thread ended on its own
+        (endpoint unplugged, COM error), so the owner can reopen it."""
+        return self._alive
 
     def start(self) -> LoopbackFormat:
         if self._thread is not None:
@@ -172,10 +181,17 @@ class LoopbackCapture:
                                         ctypes.byref(IID_IMMDeviceEnumerator), ctypes.byref(enumerator))
             if hr != _HRESULT_OK or not enumerator:
                 return self._fail(f"CoCreateInstance failed ({hr:#x})")
-            get_default = _method(enumerator, 4, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                  ctypes.POINTER(ctypes.c_void_p))
-            if get_default(enumerator, E_RENDER, E_CONSOLE, ctypes.byref(device)) != _HRESULT_OK or not device:
-                return self._fail("no default playback endpoint")
+            if self._endpoint_id:
+                # IMMDeviceEnumerator::GetDevice (vtable index 5): the endpoint the caller read, not whatever the
+                # default is when this thread runs.
+                get_device = _method(enumerator, 5, ctypes.c_int, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p))
+                if get_device(enumerator, self._endpoint_id, ctypes.byref(device)) != _HRESULT_OK or not device:
+                    return self._fail("playback endpoint not found")
+            else:
+                get_default = _method(enumerator, 4, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                      ctypes.POINTER(ctypes.c_void_p))
+                if get_default(enumerator, E_RENDER, E_CONSOLE, ctypes.byref(device)) != _HRESULT_OK or not device:
+                    return self._fail("no default playback endpoint")
             activate = _method(device, 3, ctypes.c_int, ctypes.POINTER(GUID), ctypes.c_uint32, ctypes.c_void_p,
                                ctypes.POINTER(ctypes.c_void_p))
             if activate(device, ctypes.byref(IID_IAudioClient), CLSCTX_ALL, None, ctypes.byref(client)) != _HRESULT_OK:
@@ -204,6 +220,7 @@ class LoopbackCapture:
             if start(client) != _HRESULT_OK:
                 return self._fail("loopback Start failed")
             started = True
+            self._alive = True
             self._ready.set()
             self._pump(capture, fmt)
         except Exception as e:  # never raise into the caller's thread: report through start()
@@ -211,6 +228,7 @@ class LoopbackCapture:
             if not self._ready.is_set():
                 self._fail(f"loopback error: {e}")
         finally:
+            self._alive = False
             if started and client:
                 try:
                     _method(client, 11, ctypes.c_int)(client)

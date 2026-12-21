@@ -98,31 +98,43 @@ class FakeCapture:
 
     instances = []
 
-    def __init__(self, sink, fail=False, rate=48000, channels=2):
+    def __init__(self, sink, endpoint_id=None, fail=False, rate=48000, channels=2):
         self.sink = sink
+        self.endpoint_id = endpoint_id
         self.fail = fail
         self.rate = rate
         self.channels = channels
         self.started = 0
         self.stopped = 0
+        self.alive = False
         FakeCapture.instances.append(self)
 
     def start(self):
         if self.fail:
             raise OSError("no loopback")
         self.started += 1
+        self.alive = True
         from src.loopback import LoopbackFormat
         return LoopbackFormat(self.rate, self.channels, True, 32, 4 * self.channels)
 
+    def is_alive(self):
+        return self.alive
+
     def stop(self):
         self.stopped += 1
+        self.alive = False
+        EVENTS.append(("feed_stop", self.endpoint_id))
+
+
+EVENTS = []
 
 
 class FakeOutput:
-    def __init__(self, ff, bus=DeviceBusType.INTERNAL_HD, virtual=False):
+    def __init__(self, ff, bus=DeviceBusType.INTERNAL_HD, virtual=False, endpoint_id="ep-default"):
         self.form_factor = ff
         self.bus = bus
         self.virtual = virtual
+        self.endpoint_id = endpoint_id
 
     def as_dict(self):
         return {"form_factor": self.form_factor, "bus": self.bus, "virtual": self.virtual}
@@ -132,7 +144,7 @@ class ControllerDeviceChangeTests(unittest.TestCase):
     def setUp(self):
         FakeCapture.instances = []
         self.output = FakeOutput(EndpointFormFactor.SPEAKERS)
-        self.ctl = EchoController("auto", feed_factory=lambda sink: FakeCapture(sink),
+        self.ctl = EchoController("auto", feed_factory=lambda sink, ep: FakeCapture(sink, endpoint_id=ep),
                                   output_reader=lambda: self.output)
 
     def tearDown(self):
@@ -147,7 +159,7 @@ class ControllerDeviceChangeTests(unittest.TestCase):
 
         self.output = FakeOutput(EndpointFormFactor.HEADPHONES)
         self.assertFalse(self.ctl.refresh())
-        self.assertFalse(self.ctl.stage.enabled)
+        self.assertIsNone(self.ctl.stage)  # off publishes None; the old stage is retired, not reused
         self.assertEqual(FakeCapture.instances[0].stopped, 1)
 
         self.output = FakeOutput(EndpointFormFactor.SPEAKERS)
@@ -173,17 +185,17 @@ class ControllerDeviceChangeTests(unittest.TestCase):
         self.assertEqual(len(FakeCapture.instances), 1)
 
     def test_loopback_failure_leaves_canceller_off(self):
-        ctl = EchoController("auto", feed_factory=lambda sink: FakeCapture(sink, fail=True),
+        ctl = EchoController("auto", feed_factory=lambda sink, ep: FakeCapture(sink, endpoint_id=ep, fail=True),
                              output_reader=lambda: self.output)
         try:
             self.assertFalse(ctl.refresh())
             self.assertEqual(ctl.reason, "loopback unavailable")
-            self.assertFalse(ctl.stage.enabled)
+            self.assertIsNone(ctl.stage)
         finally:
             ctl.stop()
 
     def test_off_setting_never_opens(self):
-        ctl = EchoController("off", feed_factory=lambda sink: FakeCapture(sink), output_reader=lambda: self.output)
+        ctl = EchoController("off", feed_factory=lambda sink, ep: FakeCapture(sink, endpoint_id=ep), output_reader=lambda: self.output)
         self.assertFalse(ctl.refresh())
         self.assertEqual(FakeCapture.instances, [])
 
@@ -206,7 +218,7 @@ class ControllerDeviceChangeTests(unittest.TestCase):
 class FeedResampleTests(unittest.TestCase):
     def test_44k_block_is_resampled_to_48k_into_the_ring(self):
         ring = ReferenceRing()
-        feed = ReferenceFeed(ring, lambda sink: FakeCapture(sink, rate=44100, channels=1))
+        feed = ReferenceFeed(ring, lambda sink, ep: FakeCapture(sink, endpoint_id=ep, rate=44100, channels=1))
         feed.start()
         try:
             feed._on_block(np.full(441, 0.25, dtype=np.float32))
@@ -218,7 +230,7 @@ class FeedResampleTests(unittest.TestCase):
 
     def test_48k_block_is_written_as_is(self):
         ring = ReferenceRing()
-        feed = ReferenceFeed(ring, lambda sink: FakeCapture(sink, rate=48000, channels=2))
+        feed = ReferenceFeed(ring, lambda sink, ep: FakeCapture(sink, endpoint_id=ep, rate=48000, channels=2))
         feed.start()
         try:
             feed._on_block(np.full(480, 0.5, dtype=np.float32))
@@ -266,6 +278,107 @@ class EngineEchoWiringTests(unittest.TestCase):
         engine._stop_echo()
         engine._echo.stop.assert_called_once()
         self.assertIsNone(engine._echo_stage)
+
+
+class ReopenTests(unittest.TestCase):
+    """Endpoint change, dead feed, and the publish / retire order (fakes only, no COM, no device)."""
+
+    def setUp(self):
+        FakeCapture.instances = []
+        del EVENTS[:]
+        self.output = FakeOutput(EndpointFormFactor.SPEAKERS, endpoint_id="ep-A")
+        self.published = []
+        self.now = [0.0]
+        self.ctl = EchoController("auto", feed_factory=lambda sink, ep: FakeCapture(sink, endpoint_id=ep),
+                                  output_reader=lambda: self.output,
+                                  publish=lambda stage: self.published.append(stage),
+                                  clock=lambda: self.now[0])
+
+    def tearDown(self):
+        self.ctl.stop()
+
+    def test_speakers_a_to_speakers_b_reopens_on_b_with_a_new_stage(self):
+        self.assertTrue(self.ctl.refresh())
+        stage_a = self.ctl.stage
+        self.output = FakeOutput(EndpointFormFactor.DIGITAL_AUDIO_DISPLAY_DEVICE, endpoint_id="ep-B")
+        self.assertTrue(self.ctl.refresh())
+        self.assertEqual([c.endpoint_id for c in FakeCapture.instances], ["ep-A", "ep-B"])
+        self.assertEqual(FakeCapture.instances[0].stopped, 1)
+        self.assertTrue(FakeCapture.instances[1].alive)
+        stage_b = self.ctl.stage
+        self.assertIsNot(stage_a, stage_b)
+        self.assertIs(self.published[-1], stage_b)
+        self.assertTrue(stage_b.enabled)
+        self.assertFalse(stage_a.enabled)
+
+    def test_old_stage_is_not_closed_while_a_callback_may_hold_it(self):
+        self.ctl.refresh()
+        stage_a = self.ctl.stage
+        self.output = FakeOutput(EndpointFormFactor.SPEAKERS, endpoint_id="ep-B")
+        self.ctl.refresh()
+        # Just retired: still open, a callback that read it before the publish may still be inside it.
+        self.assertIsNotNone(stage_a.canceller._state)
+        self.now[0] += EchoController.RETIRE_S / 2
+        self.ctl.refresh()
+        self.assertIsNotNone(stage_a.canceller._state)
+        # After the window: closed on the next refresh, never the published stage.
+        self.now[0] += EchoController.RETIRE_S
+        self.ctl.refresh()
+        self.assertIsNone(stage_a.canceller._state)
+        self.assertIsNotNone(self.ctl.stage.canceller._state)
+
+    def test_dead_feed_is_reopened_by_needs_refresh_and_refresh(self):
+        self.ctl.refresh()
+        old = self.ctl.stage
+        self.assertFalse(self.ctl.needs_refresh())
+        FakeCapture.instances[0].alive = False  # capture thread ended on its own (unplugged endpoint)
+        self.assertTrue(self.ctl.needs_refresh())
+        self.ctl.refresh()
+        self.assertEqual(len(FakeCapture.instances), 2)
+        self.assertEqual(FakeCapture.instances[1].endpoint_id, "ep-A")
+        self.assertIsNot(self.ctl.stage, old)
+        self.assertIs(self.published[-1], self.ctl.stage)
+        self.assertFalse(self.ctl.needs_refresh())
+        self.assertTrue(self.ctl.on)
+
+    def test_needs_refresh_is_false_when_the_rule_is_off(self):
+        self.output = FakeOutput(EndpointFormFactor.HEADPHONES, endpoint_id="ep-H")
+        self.ctl.refresh()
+        self.assertFalse(self.ctl.needs_refresh())
+        self.assertEqual(FakeCapture.instances, [])
+
+    def test_off_on_off_publishes_none_before_the_feed_stops(self):
+        ctl = EchoController("auto", feed_factory=lambda sink, ep: FakeCapture(sink, endpoint_id=ep),
+                             output_reader=lambda: self.output,
+                             publish=lambda stage: EVENTS.append(("publish", None if stage is None else "stage")),
+                             clock=lambda: self.now[0])
+        try:
+            ctl.refresh()                                     # on
+            self.output = FakeOutput(EndpointFormFactor.HEADSET, endpoint_id="ep-H")
+            mark = len(EVENTS)
+            ctl.refresh()                                     # off
+            self.assertEqual(EVENTS[mark], ("publish", None))
+            stop_at = EVENTS.index(("feed_stop", "ep-A"), mark)
+            self.assertLess(mark, stop_at)
+            self.assertLess(EVENTS.index(("publish", None), mark), stop_at)
+            self.output = FakeOutput(EndpointFormFactor.SPEAKERS, endpoint_id="ep-A")
+            ctl.refresh()                                     # on again: new stage, new feed
+            self.assertEqual(EVENTS[-1], ("publish", "stage"))
+            self.assertEqual(len([c for c in FakeCapture.instances if c.started]), 2)
+        finally:
+            ctl.stop()
+
+    def test_engine_echo_needs_refresh_reads_the_controller_flag_only(self):
+        from src.stream import AudioEngine
+        with patch("src.stream.sd.query_devices", return_value={
+                'name': 'Mock Mic', 'max_input_channels': 1, 'max_output_channels': 1}):
+            engine = AudioEngine(input_device=0, output_device=1)
+        engine._echo = MagicMock()
+        engine._echo.needs_refresh.return_value = True
+        self.assertFalse(engine.echo_needs_refresh())   # engine not running: nothing to reopen
+        engine._running = True
+        self.assertTrue(engine.echo_needs_refresh())
+        engine._echo.needs_refresh.assert_called()
 
 
 class CallbackEchoTests(unittest.TestCase):

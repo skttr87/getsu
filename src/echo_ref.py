@@ -27,7 +27,8 @@ changes (on or off with the reason, output type, loopback format) are logged.
 """
 import logging
 import threading
-from typing import Callable, Dict, Optional
+import time
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -158,7 +159,7 @@ class EchoStage:
 class ReferenceFeed:
     """Loopback capture into a ReferenceRing, with a resampler when the device mix rate is not 48 kHz."""
 
-    def __init__(self, ring: ReferenceRing, capture_factory: Optional[Callable[[Callable], object]] = None):
+    def __init__(self, ring: ReferenceRing, capture_factory: Optional[Callable[[Callable, Optional[str]], object]] = None):
         self._ring = ring
         self._factory = capture_factory
         self._capture = None
@@ -167,15 +168,16 @@ class ReferenceFeed:
         self.channels: Optional[int] = None
         self.blocks = 0
 
-    def start(self) -> str:
-        """Opens the loopback. Returns the mix format text for the log. Raises OSError when it cannot open."""
+    def start(self, endpoint_id: Optional[str] = None) -> str:
+        """Opens the loopback on endpoint_id (the endpoint the switch rule read). Returns the mix format text for the
+        log. Raises OSError when it cannot open."""
         if self._capture is not None:
             raise RuntimeError("feed already running")
         if self._factory is None:
             from src.loopback import LoopbackCapture
-            capture = LoopbackCapture(self._on_block)
+            capture = LoopbackCapture(self._on_block, endpoint_id)
         else:
-            capture = self._factory(self._on_block)
+            capture = self._factory(self._on_block, endpoint_id)
         fmt = capture.start()
         self._capture = capture
         self.rate = int(fmt.rate)
@@ -209,7 +211,10 @@ class ReferenceFeed:
 
     @property
     def running(self) -> bool:
-        return self._capture is not None
+        """True only while the capture thread is alive. A thread that ended on its own (unplugged endpoint, COM
+        error) reads as not running, so the controller can reopen the feed."""
+        capture = self._capture
+        return capture is not None and bool(capture.is_alive())
 
 
 class EchoController:
@@ -219,14 +224,26 @@ class EchoController:
     never in the audio callback.
     """
 
+    # A callback holds a stage for one call (well under 1 ms). A retired stage is closed only after RETIRE_S, which is
+    # at least 10 callback periods of 10 ms, so no callback can still be inside its canceller when it is freed.
+    RETIRE_S = 0.1
+
     def __init__(self, mode: str = ECHO_CANCEL_AUTO, feed_factory: Optional[Callable] = None,
-                 output_reader: Optional[Callable] = None):
+                 output_reader: Optional[Callable] = None, publish: Optional[Callable] = None,
+                 clock: Optional[Callable[[], float]] = None):
+        """publish(stage_or_None) is the single store the audio callbacks see (the engine sets its _echo_stage).
+        clock is injectable for the retirement tests."""
         self.mode = mode if mode in ECHO_CANCEL_MODES else ECHO_CANCEL_AUTO
         self._feed_factory = feed_factory
         self._output_reader = output_reader or read_default_output
+        self._publish = publish if publish is not None else (lambda stage: None)
+        self._clock = clock if clock is not None else time.monotonic
         self._lock = threading.Lock()
         self.stage: Optional[EchoStage] = None
         self._feed: Optional[ReferenceFeed] = None
+        self._endpoint_id: Optional[str] = None
+        self._rule_on = False
+        self._retired: List[Tuple[EchoStage, float]] = []
         self.on = False
         self.reason = "not evaluated"
         self.output: Dict = {}
@@ -234,56 +251,90 @@ class EchoController:
         self.last_error: Optional[str] = None
 
     def refresh(self) -> bool:
-        """Applies the switch rule to the current default output. Returns True when the canceller is on."""
+        """Applies the switch rule to the current default output. Returns True when the canceller is on.
+        A change of endpoint (or a dead feed) gets a new stage and a new feed; nothing is reset in place."""
         with self._lock:
+            self._close_retired()
+            endpoint_id = None
             try:
                 out = self._output_reader()
                 form_factor, bus, virtual = out.form_factor, out.bus, out.virtual
+                endpoint_id = out.endpoint_id
                 self.output = out.as_dict()
             except Exception as e:
                 form_factor, bus, virtual = None, None, False
                 self.output = {}
                 self.last_error = f"output read failed: {type(e).__name__}"
             want, reason = echo_wanted(self.mode, form_factor, bus, virtual)
+            self._rule_on = want
             if want:
-                want, reason = self._ensure_running(reason)
+                want, reason = self._ensure_running(endpoint_id, reason)
             else:
-                self._stop_running()
+                self._turn_off()
             self._set_state(want, reason)
             return self.on
 
-    def _ensure_running(self, reason: str):
-        if self.stage is None:
-            try:
-                self.stage = EchoStage()
-            except Exception as e:
-                self.last_error = f"canceller init failed: {type(e).__name__}"
-                return False, "canceller unavailable"
-        if self._feed is not None and self._feed.running:
+    def needs_refresh(self) -> bool:
+        """Cheap check for the watchdog poll (no COM): the rule says on, but the loopback is missing or its thread
+        died (unplugged endpoint, COM error). The caller then runs refresh()."""
+        if not self._rule_on:
+            return False
+        feed = self._feed
+        return feed is None or not feed.running
+
+    def _ensure_running(self, endpoint_id: Optional[str], reason: str):
+        old_stage, old_feed = self.stage, self._feed
+        if old_feed is not None and old_feed.running and self._endpoint_id == endpoint_id:
             return True, reason
-        stage = self.stage
-        stage.enabled = False
-        stage.ring.reset()
-        stage.canceller.reset()
-        feed = ReferenceFeed(stage.ring, self._feed_factory)
         try:
-            self.loopback_format = feed.start()
+            new_stage = EchoStage()
         except Exception as e:
+            self.last_error = f"canceller init failed: {type(e).__name__}"
+            self._turn_off()
+            return False, "canceller unavailable"
+        feed = ReferenceFeed(new_stage.ring, self._feed_factory)
+        try:
+            self.loopback_format = feed.start(endpoint_id)
+        except Exception as e:
+            new_stage.close()
             self.last_error = f"loopback unavailable: {type(e).__name__}"
             self.loopback_format = None
+            self._turn_off()
             return False, "loopback unavailable"
+        new_stage.enabled = True
         self._feed = feed
+        self._endpoint_id = endpoint_id
+        self.stage = new_stage
         self.last_error = None
-        stage.enabled = True
+        self._publish(new_stage)                # the one store the callbacks see: they switch to the new stage here
+        self._retire(old_stage, old_feed)       # the old feed stops now; the old stage is closed later
         return True, reason
 
-    def _stop_running(self) -> None:
-        if self.stage is not None:
-            self.stage.enabled = False
-        feed = self._feed
+    def _turn_off(self) -> None:
+        """Publishes None first, so no callback enters the stage again, then stops the feed and retires the stage."""
+        old_stage, old_feed = self.stage, self._feed
+        self.stage = None
         self._feed = None
+        self._endpoint_id = None
+        self._publish(None)
+        self._retire(old_stage, old_feed)
+
+    def _retire(self, stage: Optional[EchoStage], feed: Optional[ReferenceFeed]) -> None:
         if feed is not None:
             feed.stop()
+        if stage is not None:
+            stage.enabled = False
+            self._retired.append((stage, self._clock()))
+
+    def _close_retired(self, force: bool = False) -> None:
+        now = self._clock()
+        keep: List[Tuple[EchoStage, float]] = []
+        for stage, retired_at in self._retired:
+            if force or now - retired_at >= self.RETIRE_S:
+                stage.close()
+            else:
+                keep.append((stage, retired_at))
+        self._retired = keep
 
     def _set_state(self, on: bool, reason: str) -> None:
         if on != self.on or reason != self.reason:
@@ -300,13 +351,12 @@ class EchoController:
             self.on = on
 
     def stop(self) -> None:
-        """Closes the loopback and frees the canceller. Call only after the audio stream has stopped."""
+        """Closes the loopback and frees the canceller. Call only after the audio stream has stopped, so no callback
+        can hold a stage and the stages can be closed at once."""
         with self._lock:
-            self._stop_running()
-            stage = self.stage
-            self.stage = None
-            if stage is not None:
-                stage.close()
+            self._rule_on = False
+            self._turn_off()
+            self._close_retired(force=True)
             self._set_state(False, "stopped")
 
     def diagnostics(self) -> Dict:

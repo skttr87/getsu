@@ -104,7 +104,7 @@ class AudioEngine:
         self._echo_stage = None
         try:
             from src.echo_ref import EchoController
-            self._echo = EchoController(echo_cancel)
+            self._echo = EchoController(echo_cancel, publish=self._publish_echo_stage)
         except Exception as e:
             log_info(f"[ENGINE] Echo cancellation unavailable: {type(e).__name__}")
         self.vad_floor_tilt_hz = float(vad_floor_tilt_hz)
@@ -746,6 +746,19 @@ class AudioEngine:
             log_info(f"[ENGINE] Echo cancellation refresh failed: {type(e).__name__}")
         self._echo_stage = self._echo.stage if on else None
         return on
+
+    def _publish_echo_stage(self, stage) -> None:
+        """The one store the audio callbacks read (called by EchoController, on a worker thread)."""
+        self._echo_stage = stage
+
+    def echo_needs_refresh(self) -> bool:
+        """Cheap, no COM: the switch rule says on but the loopback is missing or dead. Used by the watchdog poll."""
+        if self._echo is None or not self._running:
+            return False
+        try:
+            return bool(self._echo.needs_refresh())
+        except Exception:
+            return False
 
     def _stop_echo(self) -> None:
         """Closes the loopback and frees the canceller. Only after the stream is closed (no callback is running)."""

@@ -186,6 +186,14 @@ class DevicesMixin:
         A default changed in Windows Sound settings, or picked by Windows itself, sends no WM_DEVICECHANGE, so the
         device-change trigger alone misses it. The first poll only records the ids.
         """
+        # Echo feed check (M2.7): a loopback that died (unplugged output, COM error) is reopened on this poll.
+        # The check itself reads no Windows state; refresh_echo() does the COM work on this worker thread.
+        engine = getattr(self, "engine", None)
+        if engine is not None and self.is_running and engine.echo_needs_refresh():
+            try:
+                engine.refresh_echo()
+            except Exception as e:
+                print(f"[ECHO] Feed restart failed: {type(e).__name__}")
         try:
             ids = (win_audio.native_get_current_default_mic()[0], win_audio.native_get_current_default_playback()[0])
         except Exception:

@@ -268,5 +268,82 @@ class EngineEchoWiringTests(unittest.TestCase):
         self.assertIsNone(engine._echo_stage)
 
 
+class CallbackEchoTests(unittest.TestCase):
+    """Both audio callbacks hand the 48 kHz frame to the echo stage, and only when a stage is published."""
+
+    @patch("src.stream.sd.query_devices")
+    def _engine(self, mock_query):
+        mock_query.return_value = {'name': 'Mock Mic', 'max_input_channels': 1, 'max_output_channels': 1}
+        from src.stream import AudioEngine
+        engine = AudioEngine(input_device=0, output_device=1)
+        engine.out_channels = 1
+        engine.in_channels = 1
+        return engine
+
+    def test_plain_callback_calls_stage_only_when_published(self):
+        engine = self._engine()
+        indata = np.full((FRAME_SAMPLES, 1), 0.05, dtype=np.float32)
+        outdata = np.zeros((FRAME_SAMPLES, 1), dtype=np.float32)
+        stage = MagicMock()
+        stage.apply.side_effect = lambda frame: frame
+        engine._echo_stage = None
+        engine._audio_callback(indata, outdata, FRAME_SAMPLES, None, None)
+        stage.apply.assert_not_called()
+        engine._echo_stage = stage
+        engine._audio_callback(indata, outdata, FRAME_SAMPLES, None, None)
+        stage.apply.assert_called_once()
+        self.assertEqual(stage.apply.call_args.args[0].shape, (FRAME_SAMPLES,))
+        self.assertEqual(engine.callback_error_count, 0)
+
+    def test_resampled_callback_calls_stage_at_48k(self):
+        engine = self._engine()
+        native = 44100
+        block = native // 100
+        engine._setup_resampling(native, block)
+        try:
+            indata = np.full((block, 1), 0.05, dtype=np.float32)
+            outdata = np.zeros((block, 1), dtype=np.float32)
+            stage = MagicMock()
+            stage.apply.side_effect = lambda frame: frame
+            engine._echo_stage = stage
+            engine._audio_callback_resampled(indata, outdata, block, None, None)
+            stage.apply.assert_called_once()
+            self.assertEqual(stage.apply.call_args.args[0].shape, (FRAME_SAMPLES,))
+            self.assertEqual(engine.callback_error_count, 0)
+        finally:
+            engine._echo_stage = None
+            engine._close_resampling()
+
+    def test_stage_that_is_off_leaves_the_frame_unchanged(self):
+        engine = self._engine()
+        stage = EchoStage()
+        try:
+            engine._echo_stage = stage  # enabled stays False
+            indata = np.full((FRAME_SAMPLES, 1), 0.05, dtype=np.float32)
+            outdata = np.zeros((FRAME_SAMPLES, 1), dtype=np.float32)
+            stage.canceller.process = MagicMock(side_effect=AssertionError("must not run"))
+            engine._audio_callback(indata, outdata, FRAME_SAMPLES, None, None)
+            stage.canceller.process.assert_not_called()
+            self.assertEqual(engine.callback_error_count, 0)
+        finally:
+            engine._echo_stage = None
+            stage.close()
+
+
+class DiagnosticsEchoTests(unittest.TestCase):
+    def test_echo_lines_hold_state_and_counters_only(self):
+        from src import diagnostics
+        status = {"mode": "auto", "on": True, "reason": "output is speakers",
+                  "output": {"form_factor": 1, "bus": "HDAUDIO", "virtual": False},
+                  "loopback": "LoopbackFormat(48000 Hz, 2 ch, float)", "error": None,
+                  "cancelled_frames": 10, "ring_underruns": 0, "ring_recentres": 1, "ring_silent_frames": 2}
+        text = "\n".join(diagnostics.echo_lines(status))
+        self.assertIn("on: True", text)
+        self.assertIn("reason: output is speakers", text)
+        self.assertIn("form factor: 1", text)
+        self.assertIn("re-centres: 1", text)
+        self.assertIn("Engine not running", "\n".join(diagnostics.echo_lines(None)))
+
+
 if __name__ == "__main__":
     unittest.main()

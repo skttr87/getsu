@@ -99,13 +99,14 @@ class ReferenceRingTests(unittest.TestCase):
 
     def test_underrun_after_draining(self):
         ring = ReferenceRing()
-        ring.write(np.full(TARGET_FILL, 0.3, dtype=np.float32))
+        ring.write(np.full(2 * FRAME_SAMPLES, 0.3, dtype=np.float32))
         out = np.zeros(FRAME_SAMPLES, dtype=np.float32)
-        self.assertTrue(ring.take(out))
         self.assertTrue(ring.take(out))
         self.assertTrue(ring.take(out))
         self.assertFalse(ring.take(out))
         self.assertEqual(ring.underruns, 1)
+        ring.write(np.full(TARGET_FILL, 0.3, dtype=np.float32))  # refill: the reader primes again and reads
+        self.assertTrue(ring.take(out))
 
     def test_start_up_wait_is_not_an_underrun(self):
         ring = ReferenceRing()

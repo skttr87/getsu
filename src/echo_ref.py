@@ -5,18 +5,19 @@ Data path (48 kHz mono, float32 on the pipeline scale):
   loopback thread (src/loopback.py) -> ReferenceFeed (resample to 48 kHz if needed) -> ReferenceRing (SPSC)
   audio callback -> EchoStage.apply(frame): take 480 reference samples, EchoCanceller.process(frame, ref) in place.
 
-Latency reasoning. The canceller needs the reference to be the sound that reaches the microphone, delayed by the
-echo path: output latency + acoustic path + input latency, minus the time the reference was captured before the
-callback. Loopback delivers the render mix as Windows mixes it, so the reference is ready about one output buffer
-before the speakers play it. The reader keeps the ring about TARGET_FILL (30 ms) behind the writer, so the reference
-the callback uses is about 30 ms old. The echo therefore arrives 20-60 ms after the reference (output buffer plus
-acoustic path plus input buffer minus the 30 ms). That is inside the 200 ms mdf tail for speakers, which is the only
-output class the rule turns the canceller on for (Bluetooth speakers at 150-300 ms are excluded by the rule).
+Latency reasoning. Let D be the echo path delay of the speakers: output buffer + acoustic path + input buffer, so
+the echo in the microphone at time t is the loopback sample captured at t - D. The reader hands the canceller the
+oldest samples in the ring, which were captured F / 48000 s before the newest one, where F is the fill (TARGET_FILL
+in steady state, 15 ms). The canceller then sees the echo at a delay of D - F / 48000 s, and mdf models delays from
+0 to 200 ms. So the fill must stay below D: a 30 ms lag would be wrong for short paths (D around 20-30 ms for a
+desk speaker with low-latency buffers), while 15 ms keeps D - lag at 5-45 ms for those paths and well inside the
+tail. Speakers are the only output class the rule turns the canceller on for; Bluetooth speakers (150-300 ms) are
+excluded by the rule.
 
 Ring discipline. The writer (loopback thread) owns _w, the reader (audio callback) owns _r; both only increase, so
-no lock is needed. Fill = _w - _r. Band: below FRAME_SAMPLES the reader has no frame (underrun; the stage waits
-until TARGET_FILL is in the ring again and passes the frame through); above MAX_FILL the reader re-centres to
-TARGET_FILL (overrun, or clock drift between the playback and the capture clocks). Each event is counted.
+no lock is needed. Fill = _w - _r. Below FRAME_SAMPLES the reader has no frame (underrun; the stage waits until
+TARGET_FILL is in the ring again and passes the frame through). Above MAX_FILL the reader re-centres to TARGET_FILL
+(overrun, or clock drift between the playback and the capture clocks). Each event is counted.
 
 Callback rules (rules.md section 4): ReferenceRing.take and EchoStage.apply allocate nothing, take no locks, log
 nothing and make no COM calls. Start, stop and refresh run on worker threads (EchoController).
@@ -40,8 +41,8 @@ logger = logging.getLogger(__name__)
 ENGINE_RATE = 48000
 FRAME_SAMPLES = 480                 # 10 ms at 48 kHz, the engine frame
 RING_CAPACITY = 32768               # 0.68 s, the lab's reference ring size
-TARGET_FILL = 1440                  # 30 ms: the reader's steady distance behind the writer
-MAX_FILL = 2880                     # 60 ms: above this the reader re-centres
+TARGET_FILL = 720                   # 15 ms: the reader's steady fill (reference lag, see the latency note above)
+MAX_FILL = 1920                     # 40 ms: above this the reader re-centres
 SILENCE_EPS = 1e-6                  # a reference frame below this peak is digital silence (canceller skipped)
 
 

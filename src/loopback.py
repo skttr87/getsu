@@ -141,7 +141,7 @@ class LoopbackCapture:
             raise RuntimeError("loopback capture already started")
         self._thread = threading.Thread(target=self._run, name="getsu-loopback", daemon=True)
         self._thread.start()
-        if not self._ready.wait(START_TIMEOUT_S) or self.format is None:
+        if not self._ready.wait(START_TIMEOUT_S) or self._error or self.format is None:
             self._stop.set()
             raise OSError(self._error or "loopback did not start in time")
         return self.format

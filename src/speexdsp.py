@@ -76,9 +76,26 @@ SPEEX_PREPROCESS_SET_DENOISE = 0
 SPEEX_PREPROCESS_SET_AGC = 2
 SPEEX_PREPROCESS_SET_NOISE_SUPPRESS = 18
 
+_lib.speex_echo_state_init.argtypes = [ctypes.c_int, ctypes.c_int]
+_lib.speex_echo_state_init.restype = _c_void_p
+
+_lib.speex_echo_state_destroy.argtypes = [_c_void_p]
+_lib.speex_echo_state_destroy.restype = None
+
+_lib.speex_echo_state_reset.argtypes = [_c_void_p]
+_lib.speex_echo_state_reset.restype = None
+
+_lib.speex_echo_ctl.argtypes = [_c_void_p, ctypes.c_int, _c_void_p]
+_lib.speex_echo_ctl.restype = ctypes.c_int
+
+_lib.speex_echo_cancellation.argtypes = [_c_void_p, _c_void_p, _c_void_p, _c_void_p]
+_lib.speex_echo_cancellation.restype = None
+
 RESAMPLER_QUALITY_DEFAULT = 5
+SPEEX_ECHO_SET_SAMPLING_RATE = 24  # speex_echo.h: SPEEX_ECHO_SET_SAMPLING_RATE
 _INT16_MIN = -32768.0
 _INT16_MAX = 32767.0
+_INT16_SCALE = 32768.0
 
 
 class Resampler:
@@ -242,6 +259,76 @@ class Preprocessor:
         if st:
             try:
                 _lib.speex_preprocess_state_destroy(st)
+            except Exception:
+                pass
+
+    def __del__(self):
+        self.close()
+
+
+class EchoCanceller:
+    """SpeexDSP acoustic echo canceller (stock mdf, no residual echo suppressor, no delay alignment).
+
+    Chosen in the Sound Lab (opt/sound-lab.md, M2.7): 48 kHz, frame 480 samples (10 ms), tail 200 ms (9600 samples).
+    process(mic, ref, out) takes float32 frames on the pipeline scale (full scale is 1.0, the same as the audio
+    callback) and converts them to the int16 scale SpeexDSP uses, with the same /32768 scaling as the lab.
+    All buffers and ctypes addresses are created in the constructor; process() does not allocate.
+    """
+
+    def __init__(self, frame_size: int = 480, tail_samples: int = 9600, rate: int = 48000):
+        if frame_size <= 0 or tail_samples <= 0:
+            raise ValueError("frame_size and tail_samples must be positive")
+        self.frame_size = int(frame_size)
+        self.tail_samples = int(tail_samples)
+        self.rate = int(rate)
+        self._state = _lib.speex_echo_state_init(self.frame_size, self.tail_samples)
+        if not self._state:
+            raise RuntimeError("speex_echo_state_init failed")
+        self._sr = ctypes.c_int(self.rate)
+        if _lib.speex_echo_ctl(self._state, SPEEX_ECHO_SET_SAMPLING_RATE, ctypes.addressof(self._sr)) != 0:
+            self.close()
+            raise RuntimeError("speex_echo_ctl(SET_SAMPLING_RATE) failed")
+        self._mic16 = np.zeros(self.frame_size, dtype=np.int16)
+        self._ref16 = np.zeros(self.frame_size, dtype=np.int16)
+        self._out16 = np.zeros(self.frame_size, dtype=np.int16)
+        self._tmp = np.zeros(self.frame_size, dtype=np.float32)
+        self._mic_addr = _c_void_p(self._mic16.ctypes.data)
+        self._ref_addr = _c_void_p(self._ref16.ctypes.data)
+        self._out_addr = _c_void_p(self._out16.ctypes.data)
+
+    def _to_int16(self, x: np.ndarray, dst: np.ndarray) -> None:
+        np.multiply(x, _INT16_SCALE, out=self._tmp)
+        np.clip(self._tmp, _INT16_MIN, _INT16_MAX, out=self._tmp)
+        np.rint(self._tmp, out=self._tmp)
+        np.copyto(dst, self._tmp, casting='unsafe')
+
+    def process(self, mic: np.ndarray, ref: np.ndarray, out: np.ndarray) -> np.ndarray:
+        """Cancels the echo of ref in mic and writes the result to out (all float32, length frame_size)."""
+        st = self._state
+        if not st:
+            raise RuntimeError("EchoCanceller is closed")
+        n = self.frame_size
+        if (mic.dtype != np.float32 or ref.dtype != np.float32 or out.dtype != np.float32
+                or mic.shape != (n,) or ref.shape != (n,) or out.shape != (n,)):
+            raise ValueError(f"process() needs float32 arrays of shape ({n},)")
+        self._to_int16(mic, self._mic16)
+        self._to_int16(ref, self._ref16)
+        _lib.speex_echo_cancellation(st, self._mic_addr, self._ref_addr, self._out_addr)
+        np.copyto(self._tmp, self._out16, casting='unsafe')
+        np.multiply(self._tmp, 1.0 / _INT16_SCALE, out=out)
+        return out
+
+    def reset(self) -> None:
+        """Clears the adaptive filter (used when the playback path changes, for example a new output device)."""
+        if self._state:
+            _lib.speex_echo_state_reset(self._state)
+
+    def close(self) -> None:
+        st = self._state
+        self._state = None
+        if st:
+            try:
+                _lib.speex_echo_state_destroy(st)
             except Exception:
                 pass
 

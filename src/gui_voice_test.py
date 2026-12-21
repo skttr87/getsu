@@ -153,7 +153,8 @@ class VoiceTestMixin:
                     else:
                         mono = indata.copy()
 
-                    # Unified Single-Frame DSP Pipeline
+                    # Unified Single-Frame DSP Pipeline. Echo cancellation is not applied here: the voice test has no
+                    # live loopback reference (the engine applies it only while the stream runs, src/echo_ref.py).
                     mono, _, _, _ = process_mono_frame(
                         frame_mono=mono,
                         rnnoise=rn,

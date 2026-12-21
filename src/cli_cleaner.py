@@ -170,6 +170,7 @@ def clean_file(
             lvl_inst = leveler_list[0] if leveler_list else None
             ts_inst = ts_list[0]
 
+            # Echo cancellation is not applied in the CLI cleaner: it works on files and has no live loopback reference.
             if gate_inst is not None:
                 proc, sp, pk, rms = process_mono_frame(
                     frame_mono=mono_frame,

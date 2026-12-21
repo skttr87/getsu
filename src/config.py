@@ -41,6 +41,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "last_physical_playback_id": None,  # Endpoint ID of the last physical default playback device; the cable guard switches back to it
     "mic_level_raised": [],  # Endpoint IDs of microphones whose low level Getsu raised once (mic_level.py); never again after
     "cable_installed_by_getsu": False,  # True when Getsu installed VB-CABLE: its endpoints are hidden while Getsu is closed
+    "echo_cancel": "auto",          # Echo cancellation: "auto" (on when the default output is speakers) or "off" (src/echo_policy.py)
 }
 
 import sys
@@ -99,6 +100,7 @@ CONFIG_FILE = get_config_path()
 
 
 MIC_BOOST_STEPS = (0, 5, 10, 15)
+ECHO_CANCEL_VALUES = ("auto", "off")
 # vad_threshold is a speech probability, so only 0..1 is meaningful. The Settings slider shows 0.40-0.90 and draws a
 # stored value outside that range at the nearest end without changing it.
 VAD_THRESHOLD_RANGE = (0.0, 1.0)
@@ -134,6 +136,12 @@ def sanitize_config(cfg: Dict[str, Any]) -> bool:
     raised = cfg.get("mic_level_raised", [])
     if not isinstance(raised, list) or not all(isinstance(i, str) for i in raised):
         cfg["mic_level_raised"] = [i for i in raised if isinstance(i, str)] if isinstance(raised, list) else []
+        changed = True
+
+    # echo_cancel must be "auto" or "off"; anything else (null, a number, a typo) becomes "auto".
+    echo = cfg.get("echo_cancel", "auto")
+    if echo not in ECHO_CANCEL_VALUES:
+        cfg["echo_cancel"] = "auto"
         changed = True
     return changed
 
@@ -190,6 +198,10 @@ def load_config() -> Dict[str, Any]:
             migrated = True
         if "cable_installed_by_getsu" not in data:
             merged["cable_installed_by_getsu"] = False
+            migrated = True
+        # M2.7 (v1.4.1): echo cancellation is on by default ("auto") for configs saved before the key existed.
+        if "echo_cancel" not in data:
+            merged["echo_cancel"] = "auto"
             migrated = True
 
         # Repair values the app cannot use instead of failing at start-up (older builds could save

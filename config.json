@@ -28,5 +28,6 @@
     "was_running_on_exit": false,
     "last_physical_playback_id": null,
     "mic_level_raised": [],
-    "cable_installed_by_getsu": false
+    "cable_installed_by_getsu": false,
+    "echo_cancel": "auto"
 }

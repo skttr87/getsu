@@ -20,7 +20,8 @@ class SaveDiagnosticsTests(unittest.TestCase):
                 patch.object(diagnostics, "save_report", return_value=report) as save, \
                 patch.object(gui_tray.subprocess, "Popen") as popen:
             gui_tray.TrayMixin.save_diagnostics_report(fake)
-        save.assert_called_once_with(desktop)
+        save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], desktop)  # echo_status is passed as a keyword (M2.7)
         popen.assert_called_once()
         command = popen.call_args[0][0]
         self.assertTrue(command.startswith("explorer.exe /select,"), command)

@@ -92,11 +92,21 @@ class AudioEngine:
         vad_floor_tilt_hz: float = 0.0,
         rnnoise_dry_mix_db: Optional[float] = None,
         input_device_name: Optional[str] = None,
+        echo_cancel: str = "auto",
     ):
         self.input_device = input_device
         self.output_device = output_device
         # Name of the selected microphone. The index is re-resolved from it before each stream start.
         self.input_name: Optional[str] = input_device_name
+        # Echo cancellation (M2.7): the controller owns the loopback and the canceller; _echo_stage is what the
+        # callbacks read (None when the canceller is off). See src/echo_ref.py and src/echo_policy.py.
+        self._echo = None
+        self._echo_stage = None
+        try:
+            from src.echo_ref import EchoController
+            self._echo = EchoController(echo_cancel)
+        except Exception as e:
+            log_info(f"[ENGINE] Echo cancellation unavailable: {type(e).__name__}")
         self.vad_floor_tilt_hz = float(vad_floor_tilt_hz)
         self._dry_blend: Optional[DryBlend] = (
             DryBlend(mix_db=float(rnnoise_dry_mix_db)) if rnnoise_dry_mix_db is not None else None
@@ -267,6 +277,11 @@ class AudioEngine:
             else:
                 frame_mono = indata.copy()
 
+            # 1b. Echo cancellation before the DSP chain (only when the switch rule is on; no-op otherwise)
+            echo_stage = self._echo_stage
+            if echo_stage is not None:
+                echo_stage.apply(frame_mono)
+
             # 2. Unified Core DSP Pipeline
             total_gain = self.output_gain * self.mic_gain
             rn = self.rnnoise if (self.denoise_enabled and getattr(self, 'denoise_available', True)) else None
@@ -342,6 +357,11 @@ class AudioEngine:
                 np.copyto(self._rs_in_mono, indata[:, 0])
                 mono48 = self._rs_up.process(self._rs_in_mono)
             np.copyto(self._rs_frame48, mono48)
+
+            # 1b. Echo cancellation at 48 kHz, before the DSP chain (same rule as _audio_callback)
+            echo_stage = self._echo_stage
+            if echo_stage is not None:
+                echo_stage.apply(self._rs_frame48)
 
             # 2. Same DSP pipeline as the 48 kHz path
             total_gain = self.output_gain * self.mic_gain
@@ -641,6 +661,10 @@ class AudioEngine:
 
             latency_setting = stream_latency_setting(is_bluetooth, out_is_bluetooth)
 
+            # Echo switch rule for the current default output. Opens the loopback here, before the stream, and only
+            # when the rule says speakers; never inside the callback. Failure leaves the canceller off.
+            self.refresh_echo(starting=True)
+
             log_info("[STREAM] Starting low-latency stream...")
             log_info(f"         Input  : [{self.input_device}] {in_dev_info['name']} ({self.in_channels} ch)")
             log_info(f"         Output : [{self.output_device}] {out_dev_info['name']} ({self.out_channels} ch)")
@@ -651,8 +675,11 @@ class AudioEngine:
             else:
                 log_info("         Blocksize: 10ms (480 samples @ 48kHz)")
             
-            self._open_with_ladder(extra_settings, latency_setting, is_wasapi)
-
+            try:
+                self._open_with_ladder(extra_settings, latency_setting, is_wasapi)
+            except Exception:
+                self._stop_echo()
+                raise
 
             self._running = True
             self._last_callback_time = time.monotonic()
@@ -678,6 +705,7 @@ class AudioEngine:
                 self._stream.stop()
                 self._stream.close()
                 self._stream = None
+            self._stop_echo()
             if self.overflow_count > 0 or self.underflow_count > 0:
                 log_info(f"[STREAM] Stopped. Buffer diagnostics: {self.overflow_count} overflows, {self.underflow_count} underflows over {self.total_frames} frames.")
             else:
@@ -701,6 +729,38 @@ class AudioEngine:
                         log_info(f"[ENGINE] Failed to restore physical microphone: {e}")
             finally:
                 self.stop()
+
+    def refresh_echo(self, starting: bool = False) -> bool:
+        """
+        Re-applies the echo switch rule (the Windows default playback changed, or the stream is starting).
+        Runs on a worker thread, never in the audio callback. Returns True when the canceller is on.
+        Outside a start the loopback is only touched while the stream runs, so a stopped engine never opens it.
+        """
+        if self._echo is None or (not starting and not self._running):
+            self._echo_stage = None
+            return False
+        try:
+            on = self._echo.refresh()
+        except Exception as e:
+            on = False
+            log_info(f"[ENGINE] Echo cancellation refresh failed: {type(e).__name__}")
+        self._echo_stage = self._echo.stage if on else None
+        return on
+
+    def _stop_echo(self) -> None:
+        """Closes the loopback and frees the canceller. Only after the stream is closed (no callback is running)."""
+        self._echo_stage = None
+        if self._echo is not None:
+            try:
+                self._echo.stop()
+            except Exception as e:
+                log_info(f"[ENGINE] Echo cancellation stop failed: {type(e).__name__}")
+
+    def echo_diagnostics(self) -> dict:
+        """Echo state for the diagnostics report (no audio)."""
+        if self._echo is None:
+            return {"mode": "unavailable", "on": False}
+        return self._echo.diagnostics()
 
     def set_vad_threshold(self, threshold: float):
         """Live thread-safe adjustment of VAD sensitivity without restarting stream."""
@@ -752,6 +812,7 @@ class AudioEngine:
 
     def close(self):
         self.stop()
+        self._stop_echo()
         rn = self.rnnoise
         self.rnnoise = None
         if rn is not None:
@@ -841,4 +902,5 @@ def create_engine_from_config(
         stereo_downmix=config.get("stereo_downmix", InputDownmixer.MODE_AUTO),
         vad_floor_tilt_hz=float(config.get("vad_floor_tilt_hz", 0.0) or 0.0),
         rnnoise_dry_mix_db=config.get("rnnoise_dry_mix_db"),
+        echo_cancel=config.get("echo_cancel", "auto"),
     )

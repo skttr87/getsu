@@ -377,10 +377,30 @@ def _read_log_text() -> str:
     return "\n".join(parts) if parts else "(no log file yet)"
 
 
-def save_report(dest_dir: str) -> str:
+def echo_lines(status: Optional[dict]) -> List[str]:
+    """Echo cancellation state for the report: on or off with the reason, output type, loopback format and counters."""
+    if not status:
+        return ["Engine not running: echo cancellation not active."]
+    out = status.get("output") or {}
+    lines = [
+        f"mode: {status.get('mode')}",
+        f"on: {status.get('on')}",
+        f"reason: {status.get('reason')}",
+        f"output form factor: {out.get('form_factor')}, bus: {out.get('bus')}, virtual: {out.get('virtual')}",
+        f"loopback format: {status.get('loopback')}",
+        f"error: {status.get('error')}",
+        f"cancelled frames: {status.get('cancelled_frames')}",
+        f"reference ring underruns: {status.get('ring_underruns')}, re-centres: {status.get('ring_recentres')}, "
+        f"silent frames: {status.get('ring_silent_frames')}",
+    ]
+    return lines
+
+
+def save_report(dest_dir: str, echo_status: Optional[dict] = None) -> str:
     """
     Writes getsu.log, a fresh device dump and the USB power settings for the default microphone to a
-    timestamped .txt in dest_dir. Returns the file path. Read-only with respect to the system.
+    timestamped .txt in dest_dir. echo_status is the engine's echo_diagnostics() (state and counters only, no audio).
+    Returns the file path. Read-only with respect to the system.
     """
     os.makedirs(dest_dir, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -409,6 +429,7 @@ def save_report(dest_dir: str) -> str:
     else:
         power = ["No default microphone; USB power settings not read."]
     sections.append("== USB power ==\n" + "\n".join(power))
+    sections.append("== Echo cancellation ==\n" + "\n".join(echo_lines(echo_status)))
     sections.append("== getsu.log ==\n" + _read_log_text())
 
     with open(path, "w", encoding="utf-8") as f:

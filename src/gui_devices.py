@@ -194,6 +194,13 @@ class DevicesMixin:
         self._last_default_ids = ids
         if previous is not None and ids != previous:
             self._cable_guard.request("default change", delay=0.5)
+            # Echo switch rule (M2.7): the output type may have changed. Only the loopback is opened or closed here.
+            engine = getattr(self, "engine", None)
+            if engine is not None and self.is_running:
+                try:
+                    engine.refresh_echo()
+                except Exception as e:
+                    print(f"[ECHO] Refresh after a default change failed: {type(e).__name__}")
 
     def _cable_guard_apply(self, decision) -> bool:
         return apply_decision(self.router, decision)

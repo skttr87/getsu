@@ -104,7 +104,9 @@ class TrayMixin:
         Runs on its own thread (the device reads take a moment); the status line is set through the UI queue.
         """
         try:
-            path = diagnostics.save_report(diagnostics.desktop_dir())
+            engine = getattr(self, "engine", None)
+            echo_status = engine.echo_diagnostics() if engine is not None else None
+            path = diagnostics.save_report(diagnostics.desktop_dir(), echo_status=echo_status)
         except Exception as e:
             print(f"[DIAG] Could not save the diagnostics report: {e}")
             self.set_status_pill(f"Could not save diagnostics: {e}", COL_ERROR)

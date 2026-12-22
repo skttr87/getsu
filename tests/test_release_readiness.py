@@ -40,6 +40,14 @@ class InstallerCleanup(unittest.TestCase):
     def test_installer_sets_the_cable_format_after_installing_vb_cable(self):
         self.assertIn("'--set-cable-format'", self.iss)
 
+    def test_installer_shows_the_vb_audio_notice_on_the_task_page(self):
+        """VB-Audio's conditions for bundling VB-CABLE: developer, website, donationware, how to support them."""
+        for phrase in ("developed by VB-Audio (Vincent Burel)", "www.vb-cable.com", "donationware",
+                       "support VB-Audio by donation or licence"):
+            self.assertIn(phrase, self.iss)
+        self.assertIn("VBNotice.Parent := WizardForm.SelectTasksPage.Surface", self.iss)
+        self.assertIn('Name: "installvbcable"', self.iss)
+
     def test_app_running_message_says_how_to_close_getsu(self):
         for key in ("SetupAppRunningError=", "UninstallAppRunningError="):
             line = next(l for l in self.iss.splitlines() if l.startswith(key))

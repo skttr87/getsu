@@ -727,7 +727,7 @@
           <article class="card">
             <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
             <h3>Every app at once</h3>
-            <p>Apps set to the Default microphone get the clean voice automatically.</p>
+            <p>Apps set to the Default microphone get the clean voice automatically. When Windows plays through your speakers, that sound is removed from your microphone too.</p>
           </article>
           <article class="card">
             <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -766,6 +766,16 @@
     <!-- What's new -->
     <section id="new">
       <div class="wrap">
+        <div class="section-head">
+          <h2>New in v1.4.1</h2>
+          <p class="section-lead">Removes the sound of your speakers from your microphone.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Echo cancellation</h3>
+            <p>When Windows plays through speakers, Getsu removes that sound from your microphone, for every microphone. It stays off with headphones, headsets and Bluetooth.</p>
+          </article>
+        </div>
         <div class="section-head">
           <h2>New in v1.4.0</h2>
           <p class="section-lead">A new interface and several fixes for microphones and headsets.</p>
@@ -904,7 +914,7 @@
           </article>
           <article class="card">
             <h3>Nothing saved</h3>
-            <p>Audio is never written to disk and no account is needed. The source code is public on GitHub.</p>
+            <p>Audio is never written to disk, and the speaker sound that echo cancellation reads stays in memory only. No account is needed. The source code is public on GitHub.</p>
           </article>
         </div>
         <h3 class="list-title">What Getsu changes on your PC</h3>

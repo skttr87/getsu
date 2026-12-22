@@ -41,7 +41,7 @@ It works for every app at once: Discord, Steam, Zoom, Google Meet, OBS and games
 
 To hear how you sound, click **Hear myself** while noise cancellation is off. Speak for 11 seconds and Getsu plays back your cleaned voice.
 
-## New in v1.4.0
+## New in v1.4.1
 
 - A new interface.
 - **Start with Windows** (issue #1)**:** tick it in the tray menu. Getsu then starts hidden in the tray at sign-in, turns noise cancellation back on if it was on when you closed it, and waits up to 20 seconds for USB or Bluetooth microphones that appear late. Untick it to turn it off. Uninstalling removes the startup entry.
@@ -101,7 +101,7 @@ That is on purpose. While Getsu is closed, it hides the virtual cable it install
 
 * Getsu makes no network connections. A test in the source code checks this.
 * **Check for updates** only opens the GitHub releases page in your browser.
-* Audio never leaves your PC and is never saved to disk.
+* Audio never leaves your PC and is never saved to disk. The speaker sound that echo cancellation reads stays in memory only.
 * No account or login is needed. The full source code is in this repository.
 
 ## What Getsu changes on your PC

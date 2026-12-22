@@ -88,7 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Strictly preserves whispers and soft phrase starts with a 400ms near-field hangover.
   - De-stacks manual mic boost and dynamic speech leveling (`SpeechLeveler`), shifting target level by `mic_boost_db` to protect headroom.
 - **In-Speech Transient De-Clicking & Pre-RNNoise Saturation Guard**:
-  - Zero-latency `TransientSuppressor` attenuates high-frequency ($> 2.5\text{ kHz}$) mechanical keyboard switch clicks and desk thumps by $6\text{–}10\text{ dB}$ using smooth S-curve / Hann windowing.
+  - Zero-latency `TransientSuppressor` attenuates high-frequency ($> 2.5\text{ kHz}$) mechanical keyboard switch clicks and desk thumps by $6\text{-}10\text{ dB}$ using smooth S-curve / Hann windowing.
   - Pre-RNNoise `soft_preclip()` saturation curve rounds off ADC rail flat-topping ("P-pops") to protect neural Bark-band features.
   - One-click **Music & Performance Mode** (`music_mode`) bypassing RNNoise with an extended $800\text{ ms}$ natural hangover and $250\text{ ms}$ decay for singing vibrato and acoustic instruments.
 - **Proportional Hysteresis & Dynamic Gate Synchronization**:
@@ -245,7 +245,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PowerShell Apostrophe Sanitization**: Escaped single quotes (`.replace("'", "''")`) in VB-Cable driver setup to support Windows usernames with apostrophes (e.g., `O'Connor`).
 
 ### Changed
-- **Zero-Allocation 80Hz Rumble Filter**: Direct Form I Butterworth filter rewritten with pre-allocated buffer and fast local variable caching — dropping latency from 181 µs to **117 µs** (35% speedup, 0 heap allocations).
+- **Zero-Allocation 80Hz Rumble Filter**: Direct Form I Butterworth filter rewritten with pre-allocated buffer and fast local variable caching - dropping latency from 181 µs to **117 µs** (35% speedup, 0 heap allocations).
 - **15 ms Soft-Attack Noise Gate**: Exponential envelope ramp (`attack_rate = 1.0 - math.exp(-10/15)`) eliminates audio clicks and popping when speech starts.
 - **Post-RNNoise Make-up Gain Compensation**: Added `output_gain = 1.08` (+0.7 dB) to restore natural vocal warmth after neural noise suppression.
 - **Dual-Stage Metering**: Independent pre-gate and post-gate level calculations.

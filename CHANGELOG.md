@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bluetooth microphones** use the larger audio buffer that Bluetooth needs, on the microphone side only. Other outputs are unchanged.
 - **Distant voices rule is off by default.** It could mute soft voices on a laptop microphone. You can still turn it on in the config file.
 - **Diagnostics** now report how each microphone is connected (desktop jack or built-in), to help with bug reports.
+- **Latest VB-CABLE** (driver pack 46 from VB-Audio, unmodified). It includes VB-Audio's Windows 10 and 11 driver, signed by Microsoft, and support for Windows on ARM.
 
 ### Fixed
 - **Start with Windows** resumes noise cancellation and stays in the tray (issue #4).

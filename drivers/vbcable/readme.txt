@@ -14,15 +14,15 @@ VB-CABLE (Audio Device driver)
 
 Programmed by V.Burel / JS-Loezic
 
-Copyrights V.Burel©2010-2015 All rights reserved.
+Copyrights V.Burel©2010-2024 All rights reserved.
 
 VB-CABLE is an Audio Driver working as virtual audio cable.
 All signals sent to the device output is going on the device input.
 
-To support our effort and development team, it is possible to make 
-donation on www.VB-CABLE.com web site. Thanks by advance for your 
-participation.
+Licensing: https://vb-audio.com/Services/licensing.htm
 
+Since 2024, VB-CABLE for Windows 10 x64 is offering up to 16 channels
+and ARM64 support.
 
 -----------------------------------------------------------------
 INSTALLATION
@@ -42,7 +42,9 @@ During installation, the Setup Application can be shown as
 just wait the end of the installation (a dialog-box will say you
 when it is finished). 
 
-It is recommanded to reboot after installation.
+To finalize installation, you must reboot your computer.
+To finalize uninstallation, you must also reboot your computer.
+
 
 -----------------------------------------------------------------
 LICENSE
@@ -109,7 +111,7 @@ PERFORMANCE OF THE SOFTWARE.
 CONTACT
 -----------------------------------------------------------------
 
-e-MAIL : vincent.burel@vb-audio.com
+contact : https://vb-audio.com/Services/contact.htm
 
 WEB : http://www.vb-audio.com
 WEB : http://www.vb-cable.com

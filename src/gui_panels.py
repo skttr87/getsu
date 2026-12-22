@@ -1,10 +1,13 @@
 """Panel sheets (microphone, settings, help): shell, open and close rules, hit testing and clicks."""
 
+import os
+
 import dearpygui.dearpygui as dpg
 from src import ui_hit
 
 from src.config import APP_VERSION
 from src.gui_theme import (
+    ABOUT_BLOCK_H,
     ACTION_H,
     COL_ACCENT,
     COL_ACCENT_SOFT,
@@ -23,6 +26,12 @@ from src.gui_theme import (
     SHEET_HEAD_H,
     WINDOW_W,
 )
+
+# About text under the Help body (see PanelsMixin._about_block).
+ABOUT_VBCABLE = "VB-CABLE by VB-Audio (Vincent Burel) is donationware."
+ABOUT_SUPPORT_LABEL = "Support VB-Audio by donation or licence: "
+VBCABLE_URL_TEXT = "www.vb-cable.com"
+VBCABLE_URL = "https://www.vb-cable.com"
 
 
 class PanelsMixin:
@@ -55,7 +64,8 @@ class PanelsMixin:
             return min(vp_h, self.s(SHEET_HEAD_H) + content)
         if name == "settings":
             return min(vp_h, self.s(SHEET_HEAD_H) + self.s(4 * SETTINGS_ROW_H + 3) + self.s(24))
-        return min(vp_h, self.s(SHEET_HEAD_H + HELP_BODY_H + 24))
+        # Help: the sheet ends below the About text and leaves a strip of scrim above the window's bottom edge.
+        return min(vp_h, self.s(SHEET_HEAD_H + HELP_BODY_H + 8 + ABOUT_BLOCK_H + 8))
 
     def _close_panels(self):
         for name in ("mics", "settings", "help"):
@@ -256,6 +266,30 @@ class PanelsMixin:
                         dpg.add_text(version_text, tag="help_version", color=COL_TEXT_3)
                         if self.font_footer:
                             dpg.bind_item_font("help_version", self.font_footer)
+            # Below the help body (which must not scroll): the About text, in the same sheet.
+            dpg.add_spacer(height=self.s(8))
+            with dpg.group(horizontal=True):
+                dpg.add_spacer(width=self.s(24))
+                with dpg.group(width=width):
+                    self._about_block(width)
+
+    def _about_block(self, width: int):
+        """About under the help body: two lines, the VB-CABLE line and the support line with the website link."""
+        dpg.add_text(ABOUT_VBCABLE, tag="about_vbcable", color=COL_TEXT_2, wrap=width)
+        dpg.bind_item_font("about_vbcable", self.font_notice)
+        with dpg.group(horizontal=True):
+            dpg.add_text(ABOUT_SUPPORT_LABEL, tag="about_site_label", color=COL_TEXT_2)
+            dpg.bind_item_font("about_site_label", self.font_notice)
+            link_w = self._text_w(VBCABLE_URL_TEXT, self.font_notice) + self.s(8)
+            self._text_link("about_vbcable_link", VBCABLE_URL_TEXT, self.font_notice, link_w, self.s(20),
+                            "help", self._open_vbcable_site)
+
+    def _open_vbcable_site(self):
+        """Opens the VB-Audio website the same way Check for updates opens the releases page (os.startfile)."""
+        try:
+            os.startfile(VBCABLE_URL)
+        except Exception as e:
+            print(f"[ABOUT] Could not open {VBCABLE_URL}: {e}")
 
     def _bind_list(self, tag: str):
         if self.theme_list and dpg.does_item_exist(tag):

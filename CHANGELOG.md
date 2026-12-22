@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.1] - Unreleased
+
+### New
+- **Echo cancellation.** When Windows plays sound through speakers (a laptop, desk or monitor speakers), Getsu removes that sound from your microphone, for every microphone. With headphones, headsets and Bluetooth audio it stays off. Getsu reads the speaker sound in memory only: it is never saved, recorded or sent. To turn it off, set `"echo_cancel": "off"` in the config file (the default is `"auto"`).
+
+### Improved
+- **Faster and lighter noise filter core.** The last steps of the audio processing now run in a native library, so each audio frame takes less time and less CPU.
+- **Bluetooth microphones** use the larger audio buffer that Bluetooth needs, on the microphone side only. Other outputs are unchanged.
+- **Distant voices rule is off by default.** It could mute soft voices on a laptop microphone. You can still turn it on in the config file.
+- **Diagnostics** now report how each microphone is connected (desktop jack or built-in), to help with bug reports.
+
+### Fixed
+- **Start with Windows** resumes noise cancellation and stays in the tray (issue #4).
+- **A microphone in a desktop jack** is shown as a jack microphone, not as the built-in microphone.
+- **Device names** use the last group in brackets of the Windows name, so the name shown is the device itself.
+
+---
 ## [1.4.0] - 2026-11-26
 
 ### New

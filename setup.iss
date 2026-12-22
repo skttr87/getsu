@@ -133,9 +133,24 @@ begin
 end;
 
 procedure InitializeWizard();
+var
+  VBNotice: TNewStaticText;
 begin
   WizardForm.BringToFront();
   ForceForegroundWindow(WizardForm.Handle);
+
+  // VB-Audio's conditions for bundling VB-CABLE: developer, website, donationware and how to support them.
+  // Shown under the task list, so it is visible wherever the VB-CABLE task is offered.
+  VBNotice := TNewStaticText.Create(WizardForm);
+  VBNotice.Parent := WizardForm.SelectTasksPage.Surface;
+  VBNotice.AutoSize := False;
+  VBNotice.WordWrap := True;
+  VBNotice.Left := WizardForm.TasksList.Left;
+  VBNotice.Top := WizardForm.TasksList.Top + WizardForm.TasksList.Height + ScaleY(12);
+  VBNotice.Width := WizardForm.TasksList.Width;
+  VBNotice.Height := ScaleY(48);
+  VBNotice.Caption := 'VB-CABLE is developed by VB-Audio (Vincent Burel) and distributed as donationware. ' +
+    'Official website: www.vb-cable.com. You are welcome to support VB-Audio by donation or licence.';
 end;
 
 // Ensure first rendered wizard page maintains active window focus after UAC elevation

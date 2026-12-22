@@ -37,7 +37,7 @@ class AboutNoticeTextTests(unittest.TestCase):
 
     def test_notice_has_no_long_dashes_or_emoji(self):
         for ch in _notice_text():
-            self.assertNotIn(ch, "–—")
+            self.assertNotIn(ch, "\u2013\u2014")
             self.assertLess(ord(ch), 0x2190)
 
 

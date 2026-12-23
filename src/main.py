@@ -95,11 +95,11 @@ def run_cli_mode():
 
 def _show_cable_at_start():
     """Shows Getsu's own hidden VB-CABLE before any device is listed. PortAudio caches its device list, so it is
-    re-initialised when a cable endpoint was shown. Never raises."""
+    re-initialised when a cable endpoint was shown or hidden (the unused "CABLE In 16ch" stays hidden). Never raises."""
     try:
         from src.cable_visibility import show_cable
         results = show_cable(load_config())
-        if any(state == "shown" for state in results.values()):
+        if any(state in ("shown", "hidden") for state in results.values()):
             import sounddevice as sd
             sd._terminate()
             sd._initialize()

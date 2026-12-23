@@ -210,6 +210,45 @@ class ShowHideTests(unittest.TestCase):
         setter.assert_called_once_with(REN_ID, False)
         self.assertEqual(results, {CABLE_OUT["name"]: "ok", CABLE_IN["name"]: "hidden"})
 
+    def test_show_keeps_the_16ch_output_hidden(self):
+        """Owner 2026-12-23: only CABLE Input and CABLE Output appear while Getsu runs; the 16ch output is hidden."""
+        ch16_id = "{0.0.0.00000000}.{aaaaaaaa-1111-4222-8333-000000000003}"
+        ch16 = _entry(ch16_id, "CABLE In 16ch (VB-Audio Virtual Cable)", "active", False)
+        listing = [dict(CABLE_OUT, state="active"), dict(CABLE_IN, state="active"), ch16]
+        with patch.object(cable_visibility, "_registry_marker", return_value=True), \
+                patch.object(win_audio, "native_list_getsu_cable_endpoints", return_value=listing), \
+                patch.object(win_audio, "set_getsu_cable_visibility", return_value=True) as setter:
+            results = cable_visibility.show_cable({}, timeout_s=0.0, poll_s=0.0)
+        setter.assert_called_once_with(ch16_id, False)
+        self.assertEqual(results, {CABLE_OUT["name"]: "ok", CABLE_IN["name"]: "ok", ch16["name"]: "hidden"})
+
+    def test_show_does_not_unhide_the_16ch_output(self):
+        ch16_id = "{0.0.0.00000000}.{aaaaaaaa-1111-4222-8333-000000000003}"
+        ch16 = _entry(ch16_id, "CABLE In 16 Ch (VB-Audio Virtual Cable)", "disabled", False)
+        with patch.object(cable_visibility, "_registry_marker", return_value=True), \
+                patch.object(win_audio, "native_list_getsu_cable_endpoints", return_value=[ch16]), \
+                patch.object(win_audio, "set_getsu_cable_visibility") as setter:
+            results = cable_visibility.show_cable({}, timeout_s=0.0, poll_s=0.0)
+        setter.assert_not_called()
+        self.assertEqual(results, {ch16["name"]: "ok"})
+
+    def test_uninstall_shows_the_16ch_output_again(self):
+        """show-always (uninstaller) restores every endpoint, the 16ch output included."""
+        ch16_id = "{0.0.0.00000000}.{aaaaaaaa-1111-4222-8333-000000000003}"
+        hidden = _entry(ch16_id, "CABLE In 16ch (VB-Audio Virtual Cable)", "disabled", False)
+        states = [[hidden], [dict(hidden, state="active")]]
+        with patch.object(cable_visibility, "_registry_marker", return_value=True), \
+                patch.object(win_audio, "native_list_getsu_cable_endpoints", side_effect=states), \
+                patch.object(win_audio, "set_getsu_cable_visibility", return_value=True) as setter:
+            results = cable_visibility.show_always(timeout_s=1.0, poll_s=0.0)
+        setter.assert_called_once_with(ch16_id, True)
+        self.assertEqual(results, {hidden["name"]: "shown"})
+
+    def test_16ch_match_is_output_only(self):
+        self.assertTrue(cable_visibility.is_16ch_output({"name": "CABLE In 16ch (VB-Audio Virtual Cable)", "is_input": False}))
+        self.assertFalse(cable_visibility.is_16ch_output({"name": "CABLE Input (VB-Audio Virtual Cable)", "is_input": False}))
+        self.assertFalse(cable_visibility.is_16ch_output({"name": "CABLE Output (VB-Audio Virtual Cable)", "is_input": True}))
+
     def test_show_always_needs_a_marker_or_the_in_app_flag(self):
         with patch.object(cable_visibility, "_registry_marker", return_value=False), \
                 patch("src.config.load_config", return_value={"cable_installed_by_getsu": False}), \

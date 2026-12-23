@@ -5,7 +5,8 @@ Getsu's own VB-CABLE is hidden while Getsu is closed and shown while it runs. A 
 Windows as the default speakers or microphone, so a headset that disconnects while Getsu is closed does not leave the
 cable as the default output.
 
-Only the two endpoints of the VB-CABLE that Getsu installed are touched, and only when Getsu installed it:
+Only the endpoints of the VB-CABLE that Getsu installed are touched (CABLE Input, CABLE Output, and the unused
+"CABLE In 16ch" output, which stays hidden even while Getsu runs), and only when Getsu installed it:
   - the installer writes the registry value HKLM\\SOFTWARE\\Getsu "CableInstalledByGetsu" (DWORD 1);
   - an in-app install sets config["cable_installed_by_getsu"].
 A cable the user installed themselves is never hidden or shown.
@@ -14,6 +15,7 @@ show_cable() and hide_cable() decide and never raise. The only function that cha
 win_audio.set_getsu_cable_visibility.
 """
 import logging
+import re
 import time
 from typing import Dict, List, Optional
 
@@ -79,10 +81,30 @@ def _wait_active(endpoint_id: str, timeout_s: float, poll_s: float) -> bool:
         time.sleep(poll_s)
 
 
-def _show_all(timeout_s: float, poll_s: float) -> Dict[str, str]:
+_SIXTEEN_CH = re.compile(r"16\s*ch", re.IGNORECASE)
+
+
+def is_16ch_output(endpoint: Dict) -> bool:
+    """True for the cable's extra 16-channel playback endpoint ("CABLE In 16ch"). VB-Audio's driver always creates it;
+    Getsu never uses it. Matched on the name; if the user renamed it, it is treated like the other endpoints."""
+    return (not endpoint.get("is_input", True)) and bool(_SIXTEEN_CH.search(endpoint.get("name", "") or ""))
+
+
+def _show_all(timeout_s: float, poll_s: float, keep_16ch_hidden: bool = False) -> Dict[str, str]:
+    """Shows every Getsu cable endpoint. With keep_16ch_hidden (Getsu running, owner decision 2026-12-23) the unused
+    "CABLE In 16ch" output is hidden instead, so only CABLE Input and CABLE Output appear in Windows' lists."""
     results: Dict[str, str] = {}
     for e in _cable_endpoints():
         name = e["name"]
+        if keep_16ch_hidden and is_16ch_output(e):
+            if e["state"] == "disabled":
+                results[name] = "ok"
+            elif e["state"] == "active":
+                results[name] = "hidden" if win_audio.set_getsu_cable_visibility(e["id"], False) else "failed"
+            else:
+                results[name] = "failed"
+            logger.info(f"[CABLE VISIBILITY] keep '{name}' hidden: {results[name]}")
+            continue
         if e["state"] == "active":
             results[name] = "ok"
         elif e["state"] == "disabled":
@@ -115,11 +137,12 @@ def _hide_all() -> Dict[str, str]:
 
 def show_cable(config: Optional[Dict], timeout_s: float = SHOW_TIMEOUT_S, poll_s: float = POLL_S) -> Dict[str, str]:
     """Shows Getsu's hidden cable endpoints when Getsu installed the cable. Returns {} when it did not.
-    Returns {endpoint name: "shown" | "ok" | "failed"}. Never raises."""
+    The unused "CABLE In 16ch" output stays hidden ("hidden" or "ok").
+    Returns {endpoint name: "shown" | "hidden" | "ok" | "failed"}. Never raises."""
     try:
         if not cable_installed_by_getsu(config):
             return {}
-        return _show_all(timeout_s, poll_s)
+        return _show_all(timeout_s, poll_s, keep_16ch_hidden=True)
     except Exception as e:
         logger.warning(f"[CABLE VISIBILITY] show failed: {e}")
         return {}

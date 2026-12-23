@@ -7,7 +7,7 @@ import json
 import copy
 from typing import Dict, Any
 
-APP_VERSION: str = "1.4.0"
+APP_VERSION: str = "1.4.1"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "version": APP_VERSION,

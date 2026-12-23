@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/skttr87/getsu/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.0-blue?style=for-the-badge&logo=windows" alt="Latest Release" /></a>
+  <a href="https://github.com/skttr87/getsu/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.1-blue?style=for-the-badge&logo=windows" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows" alt="Platform" />
   <a href="https://www.virustotal.com/gui/file/14ee58d1ecdafba85efec4897fd00c0f6e63a3945f26ed63df7a29505f0d1957"><img src="https://img.shields.io/badge/VirusTotal-scan%20report-blue?style=for-the-badge" alt="VirusTotal scan report of the v1.4.0 installer" /></a>

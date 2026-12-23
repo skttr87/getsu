@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.4.1] - Unreleased
+## [1.4.1] - 2026-12-23
 
 ### New
 - **Echo cancellation.** When Windows plays sound through speakers (a laptop, desk or monitor speakers), Getsu removes that sound from your microphone, for every microphone. With headphones, headsets and Bluetooth audio it stays off. Getsu reads the speaker sound in memory only: it is never saved, recorded or sent. To turn it off, set `"echo_cancel": "off"` in the config file (the default is `"auto"`).
@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Distant voices rule is off by default.** It could mute soft voices on a laptop microphone. You can still turn it on in the config file.
 - **Diagnostics** now report how each microphone is connected (desktop jack or built-in), to help with bug reports.
 - **Latest VB-CABLE** (driver pack 46 from VB-Audio, unmodified). It includes VB-Audio's Windows 10 and 11 driver, signed by Microsoft, and support for Windows on ARM.
+- **VB-Audio credit.** The installer and the Help panel now name VB-Audio as the developer of VB-CABLE (donationware) and link to www.vb-cable.com.
 
 ### Fixed
 - **Start with Windows** resumes noise cancellation and stays in the tray (issue #4).

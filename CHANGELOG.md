@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.2] - 2026-12-23
+
+### Improved
+- **Tidier sound lists.** VB-CABLE's driver always adds an extra output called "CABLE In 16ch" that Getsu does not use. Getsu now keeps it hidden, so only CABLE Input and CABLE Output appear in Windows' sound lists. This applies only to the VB-CABLE that Getsu installed, and uninstalling Getsu shows it again.
+
+---
+
 ## [1.4.1] - 2026-12-23
 
 ### New

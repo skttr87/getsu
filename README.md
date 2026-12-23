@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/skttr87/getsu/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.1-blue?style=for-the-badge&logo=windows" alt="Latest Release" /></a>
+  <a href="https://github.com/skttr87/getsu/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.2-blue?style=for-the-badge&logo=windows" alt="Latest Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows" alt="Platform" />
   <a href="https://www.virustotal.com/gui/file/14ee58d1ecdafba85efec4897fd00c0f6e63a3945f26ed63df7a29505f0d1957"><img src="https://img.shields.io/badge/VirusTotal-scan%20report-blue?style=for-the-badge" alt="VirusTotal scan report of the v1.4.0 installer" /></a>
@@ -40,6 +40,10 @@ It works for every app at once: Discord, Steam, Zoom, Google Meet, OBS and games
 3. **Click the power button.** Getsu starts cleaning your voice. Apps set to the **Default** microphone use the clean voice automatically. Click the button again to stop.
 
 To hear how you sound, click **Hear myself** while noise cancellation is off. Speak for 11 seconds and Getsu plays back your cleaned voice.
+
+## New in v1.4.2
+
+- VB-CABLE's unused "CABLE In 16ch" output is kept hidden, so only CABLE Input and CABLE Output appear in Windows' sound lists.
 
 ## New in v1.4.1
 
@@ -73,7 +77,7 @@ Measured on a Ryzen 7 5800H laptop:
 | CPU while hidden in the tray | under 1 % |
 | GPU | not used |
 | Delay from your microphone to your apps | about 110 ms, including the virtual cable |
-| Installer size | about 29 MB (v1.4.1) |
+| Installer size | about 29 MB (v1.4.2) |
 
 Results on other PCs will differ.
 

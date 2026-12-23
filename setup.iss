@@ -141,8 +141,10 @@ begin
 
   // VB-Audio's conditions for bundling VB-CABLE: developer, website, donationware and how to support them.
   // Shown under the task list, so it is visible wherever the VB-CABLE task is offered.
+  // SelectTasksPage is a built-in notebook page (no .Surface). TasksList fills it, so make room first.
+  WizardForm.TasksList.Height := WizardForm.TasksList.Height - ScaleY(60);
   VBNotice := TNewStaticText.Create(WizardForm);
-  VBNotice.Parent := WizardForm.SelectTasksPage.Surface;
+  VBNotice.Parent := WizardForm.SelectTasksPage;
   VBNotice.AutoSize := False;
   VBNotice.WordWrap := True;
   VBNotice.Left := WizardForm.TasksList.Left;

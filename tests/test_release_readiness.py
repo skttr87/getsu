@@ -45,7 +45,9 @@ class InstallerCleanup(unittest.TestCase):
         for phrase in ("developed by VB-Audio (Vincent Burel)", "www.vb-cable.com", "donationware",
                        "support VB-Audio by donation or licence"):
             self.assertIn(phrase, self.iss)
-        self.assertIn("VBNotice.Parent := WizardForm.SelectTasksPage.Surface", self.iss)
+        # Built-in wizard pages have no .Surface (ISCC: "Unknown identifier 'SURFACE'"); parent is the page itself.
+        self.assertIn("VBNotice.Parent := WizardForm.SelectTasksPage;", self.iss)
+        self.assertNotIn("SelectTasksPage.Surface", self.iss)
         self.assertIn('Name: "installvbcable"', self.iss)
 
     def test_app_running_message_says_how_to_close_getsu(self):

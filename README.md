@@ -52,7 +52,7 @@ To hear how you sound, click **Hear myself** while noise cancellation is off. Sp
 - A microphone in a desktop jack is shown as a jack microphone, and device names show the device itself.
 - Bluetooth microphones use the larger audio buffer they need.
 - The distant voices rule is off by default, so soft voices on a laptop microphone are no longer muted.
-- The latest VB-CABLE (driver pack 46, with Windows on ARM support) for new installs.
+- The latest VB-CABLE (driver pack 46, with its Windows 10 and 11 driver signed by Microsoft) for new installs.
 
 ## New in v1.4.0
 

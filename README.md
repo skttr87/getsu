@@ -43,6 +43,15 @@ To hear how you sound, click **Hear myself** while noise cancellation is off. Sp
 
 ## New in v1.4.1
 
+- **Echo cancellation:** when Windows plays through speakers (laptop, desk or monitor speakers), Getsu removes that sound from your microphone, for every microphone. It stays off with headphones, headsets and Bluetooth. To turn it off, set `"echo_cancel": "off"` in the config file.
+- **Start with Windows** now turns noise cancellation back on and stays in the tray (issue #4).
+- A microphone in a desktop jack is shown as a jack microphone, and device names show the device itself.
+- Bluetooth microphones use the larger audio buffer they need.
+- The distant voices rule is off by default, so soft voices on a laptop microphone are no longer muted.
+- The latest VB-CABLE (driver pack 46, with Windows on ARM support) for new installs.
+
+## New in v1.4.0
+
 - A new interface.
 - **Start with Windows** (issue #1)**:** tick it in the tray menu. Getsu then starts hidden in the tray at sign-in, turns noise cancellation back on if it was on when you closed it, and waits up to 20 seconds for USB or Bluetooth microphones that appear late. Untick it to turn it off. Uninstalling removes the startup entry.
 - More microphones work, including microphone names in other languages and headset microphones that run at 16 kHz (issue #3).
@@ -58,13 +67,13 @@ Measured on a Ryzen 7 5800H laptop:
 
 | Measure | Result |
 |---|---|
-| Processing time | about 0.2 ms for every 10 ms of audio |
+| Processing time | about 0.15 ms for every 10 ms of audio, about 0.25 ms with echo cancellation on |
 | CPU while cleaning your voice | about 2 % of one CPU core |
 | CPU with the window open and idle | about 2 % |
 | CPU while hidden in the tray | under 1 % |
 | GPU | not used |
 | Delay from your microphone to your apps | about 110 ms, including the virtual cable |
-| Installer size | about 29 MB (v1.4.0) |
+| Installer size | about 29 MB (v1.4.1) |
 
 Results on other PCs will differ.
 
